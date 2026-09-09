@@ -55,7 +55,7 @@ export const StorageManager = {
         const dataStr = JSON.stringify(sessions, null, 2);
         const dataUri = 'data:application/json;charset=utf-8,'+ encodeURIComponent(dataStr);
         
-        const exportFileDefaultName = `botanical_flow_backup_${new Date().toISOString().split('T')[0]}.json`;
+        const exportFileDefaultName = `kiwidoro_backup_${new Date().toISOString().split('T')[0]}.json`;
 
         const linkElement = document.createElement('a');
         linkElement.setAttribute('href', dataUri);

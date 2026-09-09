@@ -67,6 +67,33 @@ let lastStatus = STATUS.IDLE;
 let returnedOnTime = false;
 let ambientMode = false;
 
+// Render cache for DOM optimizations (prevents unnecessary reflows & paints)
+let domCache = {
+    mode: null,
+    status: null,
+    timeText: null,
+    creditText: null,
+    isDebt: null,
+    fillPercent: null,
+    canBreak: null,
+    ambientTimeText: null,
+    ambientStatusText: null
+};
+
+function resetRenderCache() {
+    domCache = {
+        mode: null,
+        status: null,
+        timeText: null,
+        creditText: null,
+        isDebt: null,
+        fillPercent: null,
+        canBreak: null,
+        ambientTimeText: null,
+        ambientStatusText: null
+    };
+}
+
 // Double click for Ambient HUD
 document.addEventListener('dblclick', (e) => {
     if (e.target.closest('button') || e.target.closest('input') || e.target.closest('label') || e.target.closest('.showcase-modal')) return;
@@ -76,8 +103,7 @@ document.addEventListener('dblclick', (e) => {
     
     if (ambientMode) {
         el.ambientHud.style.display = 'flex';
-        el.mainCard.style.opacity = '0';
-        el.mainCard.style.pointerEvents = 'none';
+        el.mainCard.style.display = 'none';
         el.btnShowcase.style.display = 'none';
         
         try {
@@ -90,6 +116,7 @@ document.addEventListener('dblclick', (e) => {
         
     } else {
         el.ambientHud.style.display = 'none';
+        el.mainCard.style.display = 'flex';
         el.mainCard.style.opacity = '1';
         el.mainCard.style.pointerEvents = 'auto';
         el.btnShowcase.style.display = 'block';
@@ -102,7 +129,8 @@ document.addEventListener('dblclick', (e) => {
             }
         } catch (e) {}
     }
-    // Zorunlu UI güncellemesi tetikle
+    // Zorunlu UI güncellemesi tetikle ve render cache sıfırla
+    resetRenderCache();
     store.notify();
 });
 
@@ -236,74 +264,94 @@ store.subscribe((state) => {
     }
     lastStatus = state.status;
 
-    // Ambient UI Update
+    // 1. Theme update & Mode icons (sadece mod değiştiğinde DOM güncellenir)
+    if (domCache.mode !== state.mode) {
+        document.body.className = state.mode;
+        const modeImage = state.mode === 'kiwi' ? 'kiwi.png' : 'strawberry.png';
+        el.uiModeIcon.src = modeImage;
+        el.ambientModeIcon.src = modeImage;
+        
+        el.modeInputs.forEach(input => {
+            input.checked = (input.value === state.mode);
+        });
+        domCache.mode = state.mode;
+    }
+
+    // 2. Ambient Mode branch (Kart gizliyken ana kart bileşenlerine dokunulmaz)
     if (ambientMode) {
         const timeToDisplay = state.status === STATUS.WORKING ? state.workTime : state.breakCredit;
-        el.ambientTime.textContent = formatTime(timeToDisplay);
-        const modeText = state.mode === 'kiwi' ? '🥝 Kivi' : '🍓 Çilek';
-        el.ambientStatus.textContent = `${modeText} • ${state.status}`;
-    }
-
-    // 1. Theme update
-    document.body.className = state.mode;
-    
-    // Update Mode Images
-    const modeImage = state.mode === 'kiwi' ? 'kiwi.png' : 'strawberry.png';
-    el.uiModeIcon.src = modeImage;
-    el.ambientModeIcon.src = modeImage;
-    
-    // Sync UI radio buttons (in case of programmatic change)
-    el.modeInputs.forEach(input => {
-        if (input.value === state.mode) {
-            input.checked = true;
+        const ambientTimeStr = formatTime(timeToDisplay);
+        if (domCache.ambientTimeText !== ambientTimeStr) {
+            el.ambientTime.textContent = ambientTimeStr;
+            domCache.ambientTimeText = ambientTimeStr;
         }
-    });
 
-    // 2. Main displays
-    if (state.status === STATUS.IDLE) {
-        el.timeDisplay.textContent = '00:00';
-    } else if (state.status === STATUS.WORKING) {
-        el.timeDisplay.textContent = formatTime(state.workTime);
-    } else if (state.status === STATUS.BREAK) {
-        el.timeDisplay.textContent = 'MOLA';
+        const modeText = state.mode === 'kiwi' ? '🥝 Kivi' : '🍓 Çilek';
+        const ambientStatusStr = `${modeText} • ${state.status}`;
+        if (domCache.ambientStatusText !== ambientStatusStr) {
+            el.ambientStatus.textContent = ambientStatusStr;
+            domCache.ambientStatusText = ambientStatusStr;
+        }
+        return; // Ambient moddayken ana kart hesaplamaları baypas edilir, CPU/GPU tasarrufu sağlanır
     }
 
-    el.creditDisplay.textContent = `Kredi: ${formatTime(state.breakCredit)}`;
-    
-    // Add debt styling if break credit is negative (Overbreak)
-    if (state.breakCredit < 0) {
-        el.creditDisplay.classList.add('debt');
-    } else {
-        el.creditDisplay.classList.remove('debt');
-    }
-
-    // 3. Seed Capsule Fill Level (Performance friendly CSS transition)
-    const fillPercent = Math.max(0, Math.min(100, (state.breakCredit / AccrualEngine.MAX_CREDIT) * 100));
-    el.seedContainer.style.setProperty('--fill-percent', `${fillPercent}%`);
-
-    // 4. Button Visibility & State
-    const canBreak = state.breakCredit >= AccrualEngine.MIN_BREAK_THRESHOLD;
-    
+    // 3. Main displays (Normal mod - sadece değer değiştiğinde DOM güncellenir)
+    let timeStr = '00:00';
     if (state.status === STATUS.WORKING) {
-        el.btnWork.style.display = 'none';
-        el.btnBreak.style.display = 'block';
-        el.btnStop.style.display = 'block';
-        
-        el.btnBreak.disabled = !canBreak;
-        el.btnBreak.textContent = canBreak ? 'Mola Ver' : 'Kredi Bekleniyor...';
+        timeStr = formatTime(state.workTime);
     } else if (state.status === STATUS.BREAK) {
-        el.btnWork.style.display = 'block';
-        el.btnBreak.style.display = 'none';
-        el.btnStop.style.display = 'block';
-        
-        el.btnWork.textContent = 'Çalışmaya Dön';
-    } else {
-        // IDLE
-        el.btnWork.style.display = 'block';
-        el.btnBreak.style.display = 'none';
-        el.btnStop.style.display = 'none';
-        
-        el.btnWork.textContent = 'Çalışmaya Başla';
+        timeStr = 'MOLA';
+    }
+    if (domCache.timeText !== timeStr) {
+        el.timeDisplay.textContent = timeStr;
+        domCache.timeText = timeStr;
+    }
+
+    const creditStr = `Kredi: ${formatTime(state.breakCredit)}`;
+    if (domCache.creditText !== creditStr) {
+        el.creditDisplay.textContent = creditStr;
+        domCache.creditText = creditStr;
+    }
+
+    const isDebt = state.breakCredit < 0;
+    if (domCache.isDebt !== isDebt) {
+        el.creditDisplay.classList.toggle('debt', isDebt);
+        domCache.isDebt = isDebt;
+    }
+
+    // 4. Seed Capsule Fill Level (Yalnızca tam yüzde değiştiğinde reflow tetikler)
+    const fillPercent = Math.max(0, Math.min(100, (state.breakCredit / AccrualEngine.MAX_CREDIT) * 100)).toFixed(1);
+    if (domCache.fillPercent !== fillPercent) {
+        el.seedContainer.style.setProperty('--fill-percent', `${fillPercent}%`);
+        domCache.fillPercent = fillPercent;
+    }
+
+    // 5. Button Visibility & State (Sadece durum veya mola eşiği değiştiğinde tetiklenir)
+    const canBreak = state.breakCredit >= AccrualEngine.MIN_BREAK_THRESHOLD;
+    if (domCache.status !== state.status || domCache.canBreak !== canBreak) {
+        if (state.status === STATUS.WORKING) {
+            el.btnWork.style.display = 'none';
+            el.btnBreak.style.display = 'block';
+            el.btnStop.style.display = 'block';
+            
+            el.btnBreak.disabled = !canBreak;
+            el.btnBreak.textContent = canBreak ? 'Mola Ver' : 'Kredi Bekleniyor...';
+        } else if (state.status === STATUS.BREAK) {
+            el.btnWork.style.display = 'block';
+            el.btnBreak.style.display = 'none';
+            el.btnStop.style.display = 'block';
+            
+            el.btnWork.textContent = 'Çalışmaya Dön';
+        } else {
+            // IDLE
+            el.btnWork.style.display = 'block';
+            el.btnBreak.style.display = 'none';
+            el.btnStop.style.display = 'none';
+            
+            el.btnWork.textContent = 'Çalışmaya Başla';
+        }
+        domCache.status = state.status;
+        domCache.canBreak = canBreak;
     }
 });
 

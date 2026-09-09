@@ -1,4 +1,4 @@
-const CACHE_NAME = 'botanical-flow-v5';
+const CACHE_NAME = 'kiwidoro-v2';
 const ASSETS_TO_CACHE = [
     './',
     './index.html',

@@ -1,6 +1,7 @@
 export const HardwareManager = {
     audioCtx: null,
     wakeLock: null,
+    suspendTimeout: null,
 
     init() {
         this.setupAudio();
@@ -10,35 +11,67 @@ export const HardwareManager = {
     setupAudio() {
         const initAudio = () => {
             if (!this.audioCtx) {
-                this.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+                if (AudioContextClass) {
+                    this.audioCtx = new AudioContextClass();
+                }
             }
-            if (this.audioCtx.state === 'suspended') {
-                this.audioCtx.resume();
+            // İlk etkileşimde AudioContext oluştuktan sonra ses donanımını uyutmak için suspend et
+            if (this.audioCtx && this.audioCtx.state === 'running') {
+                this.audioCtx.suspend().catch(() => {});
             }
             document.removeEventListener('pointerdown', initAudio);
             document.removeEventListener('click', initAudio);
         };
-        // İlk etkileşimde AudioContext başlat/resume et
+        // İlk etkileşimde AudioContext başlat
         document.addEventListener('pointerdown', initAudio, { once: true });
         document.addEventListener('click', initAudio, { once: true });
     },
 
-    playChime() {
-        if (!this.audioCtx) return;
-        const osc = this.audioCtx.createOscillator();
-        const gain = this.audioCtx.createGain();
-        
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(880, this.audioCtx.currentTime); // A5 notası
-        
-        gain.gain.setValueAtTime(0.1, this.audioCtx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.001, this.audioCtx.currentTime + 0.5);
-        
-        osc.connect(gain);
-        gain.connect(this.audioCtx.destination);
-        
-        osc.start();
-        osc.stop(this.audioCtx.currentTime + 0.5);
+    async playChime() {
+        try {
+            if (!this.audioCtx) {
+                const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+                if (AudioContextClass) {
+                    this.audioCtx = new AudioContextClass();
+                }
+            }
+            if (!this.audioCtx) return;
+
+            if (this.suspendTimeout) {
+                clearTimeout(this.suspendTimeout);
+                this.suspendTimeout = null;
+            }
+
+            if (this.audioCtx.state === 'suspended') {
+                await this.audioCtx.resume();
+            }
+
+            const osc = this.audioCtx.createOscillator();
+            const gain = this.audioCtx.createGain();
+            
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(880, this.audioCtx.currentTime); // A5 notası
+            
+            gain.gain.setValueAtTime(0.1, this.audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, this.audioCtx.currentTime + 0.5);
+            
+            osc.connect(gain);
+            gain.connect(this.audioCtx.destination);
+            
+            osc.start();
+            osc.stop(this.audioCtx.currentTime + 0.5);
+
+            // Ses bittikten sonra ses yongasının pil tüketimini durdurmak için suspend et
+            this.suspendTimeout = setTimeout(() => {
+                if (this.audioCtx && this.audioCtx.state === 'running') {
+                    this.audioCtx.suspend().catch(() => {});
+                }
+                this.suspendTimeout = null;
+            }, 600);
+        } catch (err) {
+            console.warn('Audio chime error:', err);
+        }
     },
 
     async requestWakeLock() {

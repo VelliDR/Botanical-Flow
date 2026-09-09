@@ -1,6 +1,6 @@
-# 🥝 Botanical Flow 🍓
+# 🥝 Kiwidoro 🍓
 
-**Botanical Flow**, zaman yönetimini katı bir Pomodoro zamanlayıcısı olmaktan çıkarıp esnek, akıcı ve doğa temalı bir oyunlaştırma deneyimine dönüştüren **Offline-First PWA (Progresif Web Uygulaması)**'dır. 
+**Kiwidoro**, zaman yönetimini katı bir Pomodoro zamanlayıcısı olmaktan çıkarıp esnek, akıcı ve doğa temalı bir oyunlaştırma deneyimine dönüştüren **Offline-First PWA (Progresif Web Uygulaması)**'dır. 
 
 Masaüstü ve mobil (özellikle iOS/WebKit) cihazlarda %100 uyumlu, yüksek performanslı ve batarya dostu olacak şekilde tasarlanmıştır.
 
@@ -46,4 +46,4 @@ Projeyi yerel makinenizde çalıştırmak çok kolaydır:
 Uygulamanın kalbi, Pub/Sub mantığıyla çalışan `store.js` tarafından kontrol edilir. `setInterval` gibi yöntemlerin zamanla oluşturduğu "drifting" (sapma) sorununu önlemek için zaman takibi mutlak saat (Epoch `Date.now()`) üzerinden matematiksel hesaplamalarla (`accrual.js`) yapılır. Arayüz geçişleri ve DOM manipülasyonu ise orkestratör görevi gören `app.js` üzerinden yönetilir.
 
 ---
-*Botanical Flow ile her dakika, ektiğiniz bir tohumdur.* 🌱
+*Kiwidoro ile her dakika, ektiğiniz bir tohumdur.* 🌱
