@@ -27,7 +27,8 @@ class Store {
             mode: savedMode,
             breakCredit: isNaN(savedCredit) ? 0 : savedCredit, // In seconds
             workTime: 0, // In seconds for current session
-            lastCompletedWorkTime: 0
+            lastCompletedWorkTime: 0,
+            breakEndedAlert: false
         };
         this.listeners = [];
         this.lastTimestamp = null;
@@ -104,8 +105,11 @@ class Store {
             const newCredit = AccrualEngine.calculateCredit(this.state.mode, deltaSec);
             this.state.breakCredit = Math.min(this.state.breakCredit + newCredit, AccrualEngine.MAX_CREDIT);
         } else if (this.state.status === STATUS.BREAK) {
+            const prevCredit = this.state.breakCredit;
             this.state.breakCredit -= deltaSec;
-            // Overbreak is naturally handled by breakCredit becoming negative.
+            if (prevCredit > 0 && this.state.breakCredit <= 0) {
+                this.state.breakEndedAlert = true;
+            }
         }
     }
 }

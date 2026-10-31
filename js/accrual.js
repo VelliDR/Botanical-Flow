@@ -11,7 +11,7 @@ export class AccrualEngine {
     }
 
     static get MIN_BREAK_THRESHOLD() {
-        return 10 * 60; // 600 seconds (10 minutes)
+        return 60; // 60 seconds (1 minute) - allows using break credits as earned
     }
 
     /**

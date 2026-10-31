@@ -18,6 +18,8 @@ const el = {
     backupReminder: document.getElementById('backup-reminder'),
     lastBackupDate: document.getElementById('last-backup-date'),
     btnExport: document.getElementById('btn-export'),
+    btnImport: document.getElementById('btn-import'),
+    inputImport: document.getElementById('input-import'),
     btnCloseBackup: document.getElementById('btn-close-backup'),
     
     // FAZ 3: Showcase & Ambient
@@ -94,45 +96,73 @@ function resetRenderCache() {
     };
 }
 
-// Double click for Ambient HUD
-document.addEventListener('dblclick', (e) => {
-    if (e.target.closest('button') || e.target.closest('input') || e.target.closest('label') || e.target.closest('.showcase-modal')) return;
+// Ambient HUD helpers and synchronization
+function exitAmbientMode() {
+    if (!ambientMode) return;
+    ambientMode = false;
+    el.ambientHud.style.display = 'none';
+    el.mainCard.style.display = 'flex';
+    el.mainCard.style.opacity = '1';
+    el.mainCard.style.pointerEvents = 'auto';
+    el.btnShowcase.style.display = 'block';
     
-    ambientMode = !ambientMode;
-    HardwareManager.triggerVibration();
+    try {
+        if (document.fullscreenElement && document.exitFullscreen) {
+            document.exitFullscreen();
+        } else if (document.webkitFullscreenElement && document.webkitExitFullscreen) {
+            document.webkitExitFullscreen();
+        }
+    } catch (e) {}
     
-    if (ambientMode) {
-        el.ambientHud.style.display = 'flex';
-        el.mainCard.style.display = 'none';
-        el.btnShowcase.style.display = 'none';
-        
-        try {
-            if (document.documentElement.requestFullscreen) {
-                document.documentElement.requestFullscreen();
-            } else if (document.documentElement.webkitRequestFullscreen) {
-                document.documentElement.webkitRequestFullscreen();
-            }
-        } catch (e) {}
-        
-    } else {
-        el.ambientHud.style.display = 'none';
-        el.mainCard.style.display = 'flex';
-        el.mainCard.style.opacity = '1';
-        el.mainCard.style.pointerEvents = 'auto';
-        el.btnShowcase.style.display = 'block';
-        
-        try {
-            if (document.fullscreenElement && document.exitFullscreen) {
-                document.exitFullscreen();
-            } else if (document.webkitFullscreenElement && document.webkitExitFullscreen) {
-                document.webkitExitFullscreen();
-            }
-        } catch (e) {}
-    }
-    // Zorunlu UI güncellemesi tetikle ve render cache sıfırla
     resetRenderCache();
     store.notify();
+}
+
+function enterAmbientMode() {
+    if (ambientMode) return;
+    ambientMode = true;
+    HardwareManager.triggerVibration();
+    el.ambientHud.style.display = 'flex';
+    el.mainCard.style.display = 'none';
+    el.btnShowcase.style.display = 'none';
+    
+    try {
+        if (document.documentElement.requestFullscreen) {
+            document.documentElement.requestFullscreen();
+        } else if (document.documentElement.webkitRequestFullscreen) {
+            document.documentElement.webkitRequestFullscreen();
+        }
+    } catch (e) {}
+    
+    resetRenderCache();
+    store.notify();
+}
+
+// Double click for Ambient HUD toggle
+document.addEventListener('dblclick', (e) => {
+    if (e.target.closest('button') || e.target.closest('input') || e.target.closest('label') || e.target.closest('.showcase-modal') || e.target.closest('.backup-reminder')) return;
+    
+    if (ambientMode) {
+        exitAmbientMode();
+    } else {
+        enterAmbientMode();
+    }
 });
+
+// Click on Ambient HUD to exit on desktop/mobile
+el.ambientHud.addEventListener('click', () => {
+    exitAmbientMode();
+});
+
+// Sync when user exits fullscreen via ESC key or system gesture
+const handleFullscreenChange = () => {
+    const isFullscreen = !!(document.fullscreenElement || document.webkitFullscreenElement);
+    if (!isFullscreen && ambientMode) {
+        exitAmbientMode();
+    }
+};
+document.addEventListener('fullscreenchange', handleFullscreenChange);
+document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
 
 // Render Badge Showcase and Heatmap
 async function renderShowcase() {
@@ -238,6 +268,13 @@ store.subscribe((state) => {
     // Donanım uyku kilidi: sadece aktif çalışmada/molada veya ambiyans modunda ekran açık tutulur
     HardwareManager.setAwakeMode(state.status !== STATUS.IDLE || ambientMode);
 
+    // Mola süresi bittiğinde (borca girdiğinde) ses ve titreşimle uyar
+    if (state.breakEndedAlert) {
+        HardwareManager.playChime();
+        HardwareManager.triggerVibration();
+        state.breakEndedAlert = false;
+    }
+
     // Mola bitip çalışmaya dönüldüğünde döngü tamamlandı
     if (lastStatus === STATUS.BREAK && state.status !== STATUS.BREAK) {
         const wasOnTime = state.breakCredit >= 0;
@@ -271,6 +308,9 @@ store.subscribe((state) => {
 
     // Seans durdurulduğunda (WORKING veya BREAK -> IDLE)
     if (lastStatus !== STATUS.IDLE && state.status === STATUS.IDLE) {
+        if (ambientMode) {
+            exitAmbientMode();
+        }
         HardwareManager.playChime();
         el.lastBackupDate.textContent = StorageManager.getLastBackupDateStr();
         el.backupReminder.style.display = 'flex';
@@ -402,6 +442,27 @@ el.btnExport.addEventListener('click', () => {
     HardwareManager.triggerVibration(el.btnExport);
     StorageManager.exportData();
     el.lastBackupDate.textContent = StorageManager.getLastBackupDateStr();
+});
+
+el.btnImport.addEventListener('click', () => {
+    HardwareManager.triggerVibration(el.btnImport);
+    el.inputImport.click();
+});
+
+el.inputImport.addEventListener('change', async (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    try {
+        const text = await file.text();
+        await StorageManager.importData(text);
+        el.lastBackupDate.textContent = StorageManager.getLastBackupDateStr();
+        renderShowcase();
+        alert('Yedek başarıyla geri yüklendi!');
+    } catch (err) {
+        alert('Geri yükleme hatası: ' + err.message);
+    } finally {
+        el.inputImport.value = '';
+    }
 });
 
 el.btnCloseBackup.addEventListener('click', () => {

@@ -2,14 +2,14 @@
 <html lang="tr">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Kiwidoro</title>
     
     <!-- PWA Manifest & Icons -->
     <link rel="manifest" href="manifest.json">
-    <link rel="icon" type="image/png" href="kiwi.png">
+    <link rel="icon" type="image/png" href="kiwi-192.png">
     <meta name="theme-color" content="#000000">
-    <link rel="apple-touch-icon" href="kiwi.png">
+    <link rel="apple-touch-icon" href="kiwi-192.png">
 
     <link rel="stylesheet" href="css/theme.css">
     <link rel="stylesheet" href="css/hud.css">
@@ -22,6 +22,7 @@
         <img id="ambient-mode-icon" src="kiwi.png" style="width: 120px; height: 120px; object-fit: contain; opacity: 0.3; margin-bottom: 24px;">
         <h1 id="ambient-time" class="ambient-time">00:00</h1>
         <p id="ambient-status" class="ambient-status">🥝 Kivi • IDLE</p>
+        <p class="ambient-hint" style="font-size: 0.85rem; color: rgba(255, 255, 255, 0.35); margin-top: 24px; letter-spacing: 0.5px;">Çıkmak için ekrana dokunun</p>
     </div>
 
     <!-- Top Right Showcase Button -->
@@ -42,8 +43,13 @@
         </div>
 
         <div class="seed-container" id="seed-container">
-            <!-- SVG Outline -->
+            <!-- SVG Outline & Definition for Clipping -->
             <svg class="seed-outline" viewBox="0 0 100 150" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                    <clipPath id="seed-shape-clip" clipPathUnits="userSpaceOnUse">
+                        <path d="M50 0 C50 0, 100 70, 100 100 C100 127.6, 77.6 150, 50 150 C22.4 150, 0 127.6, 0 100 C0 70, 50 0, 50 0 Z"/>
+                    </clipPath>
+                </defs>
                 <path d="M50 0 C50 0, 100 70, 100 100 C100 127.6, 77.6 150, 50 150 C22.4 150, 0 127.6, 0 100 C0 70, 50 0, 50 0 Z" fill="rgba(255,255,255,0.02)" stroke="rgba(255,255,255,0.1)" stroke-width="2"/>
             </svg>
             <!-- SVG Mask / Clip Path Wrapper for Fill -->
@@ -68,8 +74,12 @@
     <div id="backup-reminder" class="glass-card backup-reminder" style="display: none;">
         <p style="margin: 0; font-weight: 500;">Seansınız bitti!</p>
         <p class="backup-date">Son Yedekleme: <span id="last-backup-date">Bilinmiyor</span></p>
-        <button id="btn-export" class="btn btn-primary" style="padding: 10px;">Veriyi Yedekle (JSON)</button>
-        <button id="btn-close-backup" class="btn" style="padding: 10px;">Kapat</button>
+        <div style="display: flex; gap: 8px; width: 100%;">
+            <button id="btn-export" class="btn btn-primary" style="padding: 10px; flex: 1;">Yedekle (JSON)</button>
+            <button id="btn-import" class="btn" style="padding: 10px; flex: 1;">Geri Yükle</button>
+        </div>
+        <input type="file" id="input-import" accept=".json" style="display: none;">
+        <button id="btn-close-backup" class="btn" style="padding: 10px; width: 100%;">Kapat</button>
     </div>
 
     <!-- Showcase Modal -->

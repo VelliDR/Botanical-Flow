@@ -52,18 +52,76 @@ export const StorageManager = {
 
     async exportData() {
         const sessions = await this.getAllSessions();
-        const dataStr = JSON.stringify(sessions, null, 2);
-        const dataUri = 'data:application/json;charset=utf-8,'+ encodeURIComponent(dataStr);
-        
+        const badges = JSON.parse(localStorage.getItem('bf_badges') || '[]');
+        const stats = JSON.parse(localStorage.getItem('bf_stats') || '{"perfectCycles": 0, "earlyReturns": 0}');
+        const backupData = {
+            appName: 'Kiwidoro',
+            version: 1,
+            exportDate: new Date().toISOString(),
+            sessions,
+            badges,
+            stats
+        };
+
+        const dataStr = JSON.stringify(backupData, null, 2);
+        const blob = new Blob([dataStr], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
         const exportFileDefaultName = `kiwidoro_backup_${new Date().toISOString().split('T')[0]}.json`;
 
         const linkElement = document.createElement('a');
-        linkElement.setAttribute('href', dataUri);
-        linkElement.setAttribute('download', exportFileDefaultName);
+        linkElement.href = url;
+        linkElement.download = exportFileDefaultName;
+        document.body.appendChild(linkElement);
         linkElement.click();
+        document.body.removeChild(linkElement);
+        URL.revokeObjectURL(url);
         
         // ITP kalkanına karşı yedekleme tarihini sakla
         localStorage.setItem('bf_last_backup', Date.now());
+    },
+
+    async importData(jsonContent) {
+        let data;
+        try {
+            data = typeof jsonContent === 'string' ? JSON.parse(jsonContent) : jsonContent;
+        } catch (e) {
+            throw new Error('Geçersiz JSON formatı.');
+        }
+
+        const sessions = Array.isArray(data) ? data : (data.sessions || []);
+        
+        if (!this.db) await this.init();
+
+        const existingSessions = await this.getAllSessions();
+        const existingTimestamps = new Set(existingSessions.map(s => s.timestamp));
+
+        const tx = this.db.transaction([STORE_NAME], 'readwrite');
+        const store = tx.objectStore(STORE_NAME);
+
+        for (const s of sessions) {
+            const { id, ...sessionWithoutId } = s;
+            if (!existingTimestamps.has(s.timestamp)) {
+                store.add(sessionWithoutId);
+            }
+        }
+
+        if (data.badges && Array.isArray(data.badges)) {
+            const currentBadges = JSON.parse(localStorage.getItem('bf_badges') || '[]');
+            const mergedBadges = [...new Set([...currentBadges, ...data.badges])];
+            localStorage.setItem('bf_badges', JSON.stringify(mergedBadges));
+        }
+
+        if (data.stats && typeof data.stats === 'object') {
+            const currentStats = JSON.parse(localStorage.getItem('bf_stats') || '{"perfectCycles": 0, "earlyReturns": 0}');
+            currentStats.perfectCycles = Math.max(currentStats.perfectCycles, data.stats.perfectCycles || 0);
+            currentStats.earlyReturns = Math.max(currentStats.earlyReturns, data.stats.earlyReturns || 0);
+            localStorage.setItem('bf_stats', JSON.stringify(currentStats));
+        }
+
+        return new Promise((resolve, reject) => {
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error);
+        });
     },
     
     getLastBackupDateStr() {
