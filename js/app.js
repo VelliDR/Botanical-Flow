@@ -171,7 +171,9 @@ async function renderShowcase() {
 
         // 30 günü oluştur
         for (let i = 29; i >= 0; i--) {
-            const day = new Date(today.getTime() - i * 24 * 60 * 60 * 1000);
+            const day = new Date(today);
+            day.setDate(today.getDate() - i);
+            day.setHours(0, 0, 0, 0);
             const ts = day.getTime();
             const duration = dayMap[ts] || 0;
             
@@ -192,75 +194,98 @@ async function renderShowcase() {
 }
 renderShowcase();
 
+async function processSessionCompletion(sessionData) {
+    if (!sessionData.duration || sessionData.duration < 5) return;
+    try {
+        await StorageManager.saveSession(sessionData);
+        const allSessions = await StorageManager.getAllSessions();
+        const newlyUnlocked = BadgeEngine.evaluateSession(sessionData, allSessions);
+        const previouslyUnlocked = JSON.parse(localStorage.getItem('bf_badges') || '[]');
+        
+        let newBadges = [];
+        newlyUnlocked.forEach(bId => {
+            if (!previouslyUnlocked.includes(bId)) {
+                previouslyUnlocked.push(bId);
+                newBadges.push(bId);
+            }
+        });
+
+        if (newBadges.length > 0) {
+            localStorage.setItem('bf_badges', JSON.stringify(previouslyUnlocked));
+            
+            // Bildirim UI
+            el.newBadgesContainer.innerHTML = newBadges.map(id => `
+                <div style="text-align:center;">
+                    <div style="font-size:2rem;">${BADGES[id].icon}</div>
+                    <div style="font-size:0.8rem; color:#fff;">${BADGES[id].name}</div>
+                </div>
+            `).join('');
+            
+            el.badgeNotification.style.display = 'block';
+            HardwareManager.triggerVibration();
+            setTimeout(() => el.badgeNotification.style.display = 'none', 5000);
+            
+            renderShowcase();
+        }
+    } catch (err) {
+        console.error('Session processing error:', err);
+    }
+}
+
 // Bindings to Reaktif Store
 
 store.subscribe((state) => {
-    // FAZ 3 & 5: Check return on time and track stats
+    // Donanım uyku kilidi: sadece aktif çalışmada/molada veya ambiyans modunda ekran açık tutulur
+    HardwareManager.setAwakeMode(state.status !== STATUS.IDLE || ambientMode);
+
+    // Mola bitip çalışmaya dönüldüğünde döngü tamamlandı
     if (lastStatus === STATUS.BREAK && state.status !== STATUS.BREAK) {
-        returnedOnTime = state.breakCredit >= 0;
+        const wasOnTime = state.breakCredit >= 0;
         
         if (state.status === STATUS.WORKING) {
             let stats = JSON.parse(localStorage.getItem('bf_stats') || '{"perfectCycles": 0, "earlyReturns": 0}');
             if (state.breakCredit > 0) {
                 stats.earlyReturns += 1;
             }
-            if (returnedOnTime) {
+            if (wasOnTime) {
                 stats.perfectCycles += 1;
             } else {
                 stats.perfectCycles = 0; // Streak broken
             }
             localStorage.setItem('bf_stats', JSON.stringify(stats));
+
+            // Moladan önceki çalışma süresini oturum olarak kaydet ve rozetleri hemen değerlendir
+            const completedWork = state.lastCompletedWorkTime || state.workTime;
+            if (completedWork && completedWork > 0) {
+                const sessionData = {
+                    mode: state.mode,
+                    duration: completedWork,
+                    earnedCredit: state.breakCredit,
+                    timestamp: Date.now(),
+                    returnedOnTime: wasOnTime
+                };
+                processSessionCompletion(sessionData);
+            }
         }
     }
 
-    // Session completion trigger (e.g., transition from WORKING/BREAK -> IDLE)
+    // Seans durdurulduğunda (WORKING veya BREAK -> IDLE)
     if (lastStatus !== STATUS.IDLE && state.status === STATUS.IDLE) {
         HardwareManager.playChime();
         el.lastBackupDate.textContent = StorageManager.getLastBackupDateStr();
         el.backupReminder.style.display = 'flex';
         
+        // Mola halindeyken durdurulduysa workTime korunmuştur; çalışırken durdurulduysa o anki workTime'dır
+        const workDuration = state.workTime > 0 ? state.workTime : (state.lastCompletedWorkTime || 0);
         const sessionData = {
             mode: state.mode,
-            duration: state.workTime, 
+            duration: workDuration, 
             earnedCredit: state.breakCredit,
             timestamp: Date.now(),
-            returnedOnTime: returnedOnTime
+            returnedOnTime: (lastStatus === STATUS.BREAK) ? (state.breakCredit >= 0) : false
         };
         
-        // Veritabanına kaydet ve Kanonik Rozetleri değerlendir
-        StorageManager.saveSession(sessionData)
-            .then(async () => {
-                const allSessions = await StorageManager.getAllSessions();
-                const newlyUnlocked = BadgeEngine.evaluateSession(sessionData, allSessions);
-                const previouslyUnlocked = JSON.parse(localStorage.getItem('bf_badges') || '[]');
-                
-                let newBadges = [];
-                newlyUnlocked.forEach(bId => {
-                    if (!previouslyUnlocked.includes(bId)) {
-                        previouslyUnlocked.push(bId);
-                        newBadges.push(bId);
-                    }
-                });
-
-                if (newBadges.length > 0) {
-                    localStorage.setItem('bf_badges', JSON.stringify(previouslyUnlocked));
-                    
-                    // Bildirim UI
-                    el.newBadgesContainer.innerHTML = newBadges.map(id => `
-                        <div style="text-align:center;">
-                            <div style="font-size:2rem;">${BADGES[id].icon}</div>
-                            <div style="font-size:0.8rem; color:#fff;">${BADGES[id].name}</div>
-                        </div>
-                    `).join('');
-                    
-                    el.badgeNotification.style.display = 'block';
-                    HardwareManager.triggerVibration();
-                    setTimeout(() => el.badgeNotification.style.display = 'none', 5000);
-                    
-                    renderShowcase();
-                }
-            })
-            .catch(console.error);
+        processSessionCompletion(sessionData);
     }
     lastStatus = state.status;
 
@@ -358,7 +383,6 @@ store.subscribe((state) => {
 // Event Listeners with Haptic Feedback
 function handleBtnClick(btn, action) {
     HardwareManager.triggerVibration(btn);
-    HardwareManager.playChime(); // Opsiyonel, sese de bağlayabiliriz
     store.dispatch(action);
 }
 
@@ -388,6 +412,7 @@ el.btnCloseBackup.addEventListener('click', () => {
 // Showcase UI Handlers
 el.btnShowcase.addEventListener('click', () => {
     HardwareManager.triggerVibration(el.btnShowcase);
+    renderShowcase();
     el.badgeShowcase.style.display = 'flex';
 });
 

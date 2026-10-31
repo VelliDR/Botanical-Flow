@@ -13,14 +13,31 @@ export const MODE = {
 
 class Store {
     constructor() {
+        let savedCredit = 0;
+        let savedMode = MODE.KIWI;
+        try {
+            const rawCredit = localStorage.getItem('bf_break_credit');
+            if (rawCredit !== null) savedCredit = parseFloat(rawCredit);
+            const rawMode = localStorage.getItem('bf_mode');
+            if (rawMode === MODE.KIWI || rawMode === MODE.STRAWBERRY) savedMode = rawMode;
+        } catch (e) {}
+
         this.state = {
             status: STATUS.IDLE,
-            mode: MODE.KIWI,
-            breakCredit: 0, // In seconds
+            mode: savedMode,
+            breakCredit: isNaN(savedCredit) ? 0 : savedCredit, // In seconds
             workTime: 0, // In seconds for current session
+            lastCompletedWorkTime: 0
         };
         this.listeners = [];
         this.lastTimestamp = null;
+    }
+
+    savePersistence() {
+        try {
+            localStorage.setItem('bf_break_credit', this.state.breakCredit.toString());
+            localStorage.setItem('bf_mode', this.state.mode);
+        } catch (e) {}
     }
 
     subscribe(listener) {
@@ -42,6 +59,9 @@ class Store {
         switch (action) {
             case 'START_WORK':
                 if (this.state.status !== STATUS.WORKING) {
+                    if (this.state.status === STATUS.BREAK) {
+                        this.state.lastCompletedWorkTime = this.state.workTime;
+                    }
                     this.state.status = STATUS.WORKING;
                     this.lastTimestamp = now;
                     this.state.workTime = 0; // Reset work time for the new session, credit remains
@@ -52,7 +72,7 @@ class Store {
                 if (this.state.status !== STATUS.BREAK && this.state.breakCredit >= AccrualEngine.MIN_BREAK_THRESHOLD) {
                     this.state.status = STATUS.BREAK;
                     this.lastTimestamp = now;
-                    this.state.workTime = 0; // Work time is not relevant during break
+                    // workTime is preserved during break so the duration of the work session is not lost
                 }
                 break;
                 
@@ -69,6 +89,7 @@ class Store {
                 this.handleTick(now);
                 break;
         }
+        this.savePersistence();
         this.notify();
     }
 

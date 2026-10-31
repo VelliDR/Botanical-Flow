@@ -8,6 +8,8 @@ export const HardwareManager = {
         this.setupWakeLock();
     },
 
+    shouldKeepAwake: false,
+
     setupAudio() {
         const initAudio = () => {
             if (!this.audioCtx) {
@@ -15,10 +17,6 @@ export const HardwareManager = {
                 if (AudioContextClass) {
                     this.audioCtx = new AudioContextClass();
                 }
-            }
-            // İlk etkileşimde AudioContext oluştuktan sonra ses donanımını uyutmak için suspend et
-            if (this.audioCtx && this.audioCtx.state === 'running') {
-                this.audioCtx.suspend().catch(() => {});
             }
             document.removeEventListener('pointerdown', initAudio);
             document.removeEventListener('click', initAudio);
@@ -75,20 +73,41 @@ export const HardwareManager = {
     },
 
     async requestWakeLock() {
-        if ('wakeLock' in navigator) {
+        if ('wakeLock' in navigator && document.visibilityState === 'visible') {
             try {
                 this.wakeLock = await navigator.wakeLock.request('screen');
+                this.wakeLock.addEventListener('release', () => {
+                    this.wakeLock = null;
+                });
             } catch (err) {
+                this.wakeLock = null;
                 console.warn(`Wake Lock error: ${err.name}, ${err.message}`);
             }
         }
     },
 
+    async releaseWakeLock() {
+        if (this.wakeLock) {
+            try {
+                await this.wakeLock.release();
+            } catch (e) {}
+            this.wakeLock = null;
+        }
+    },
+
+    setAwakeMode(active) {
+        this.shouldKeepAwake = active;
+        if (active) {
+            if (!this.wakeLock) this.requestWakeLock();
+        } else {
+            this.releaseWakeLock();
+        }
+    },
+
     setupWakeLock() {
-        this.requestWakeLock();
-        // Sekme tekrar öne geldiğinde kilit düşmüşse yeniden iste
+        // Sekme tekrar öne geldiğinde kilit düşmüşse ve seans aktifse yeniden iste
         document.addEventListener('visibilitychange', () => {
-            if (document.visibilityState === 'visible' && this.wakeLock !== null) {
+            if (document.visibilityState === 'visible' && this.shouldKeepAwake && !this.wakeLock) {
                 this.requestWakeLock();
             }
         });
