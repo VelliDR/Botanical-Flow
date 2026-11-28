@@ -1,0 +1,65 @@
+:root {
+  /* Base */
+  --bg-color: #000000;
+  --text-color: #ffffff;
+  --text-dim: rgba(255, 255, 255, 0.6);
+
+  /* Colors */
+  --kiwi-color: #8BC34A;
+  --strawberry-color: #FF3366;
+  --debt-color: #FF3B30;
+  --gold-color: #FFD54F;
+
+  /* Glassmorphism */
+  --card-bg: rgba(255, 255, 255, 0.025);
+  --card-border: rgba(255, 255, 255, 0.07);
+
+  /* Dynamic Context */
+  --accent-color: var(--kiwi-color);
+  --accent-glow: rgba(139, 195, 74, 0.22);
+}
+
+body.kiwi {
+  --accent-color: var(--kiwi-color);
+  --accent-glow: rgba(139, 195, 74, 0.22);
+}
+
+body.strawberry {
+  --accent-color: var(--strawberry-color);
+  --accent-glow: rgba(255, 51, 102, 0.22);
+}
+
+/* Unlockable OLED Capsule Themes */
+body[data-theme="golden_seed"] {
+  --accent-color: #FFB300;
+  --accent-glow: rgba(255, 179, 0, 0.26);
+}
+
+body[data-theme="night_forest"] {
+  --accent-color: #26A69A;
+  --accent-glow: rgba(38, 166, 154, 0.26);
+}
+
+body[data-theme="sakura_garden"] {
+  --accent-color: #F48FB1;
+  --accent-glow: rgba(244, 143, 177, 0.28);
+}
+
+body {
+  background-color: var(--bg-color);
+  color: var(--text-color);
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 100vh;
+  overflow: hidden;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
