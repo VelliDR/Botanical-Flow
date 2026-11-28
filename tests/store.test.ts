@@ -15,6 +15,10 @@ describe('Store', () => {
     expect(store.getState().breakCredit).toBe(AccrualEngine.MAX_CREDIT);
     expect(store.getState().mode).toBe(MODE.KIWI);
 
+    localStorage.setItem(STORAGE_KEYS.BREAK_CREDIT, '-6600');
+    const storeNegative = new Store();
+    expect(storeNegative.getState().breakCredit).toBe(AccrualEngine.MIN_CREDIT);
+
     localStorage.setItem(STORAGE_KEYS.BREAK_CREDIT, 'NaN');
     const storeNaN = new Store();
     expect(storeNaN.getState().breakCredit).toBe(0);
@@ -146,9 +150,10 @@ describe('Store', () => {
     store.dispatch('TICK', undefined, 111 * 60 * 1000);
     expect(burnoutCount).toBe(1);
 
-    // Enter break (credit = 37 min = 2220s), then jump 53 min -> credit = -16 min (-960s)
+    // Enter break (credit = 37 min = 2220s), then jump 53 min -> clamped at -15 min (-900s)
     store.dispatch('START_BREAK', undefined, 111 * 60 * 1000);
     store.dispatch('TICK', undefined, (111 + 53) * 60 * 1000);
+    expect(store.getState().breakCredit).toBe(AccrualEngine.MIN_CREDIT);
     expect(tiersSeen).toEqual([120, 300, 900]);
 
     // Buying credit back to positive after entering debt must NOT restore returnedOnTime
@@ -220,5 +225,22 @@ describe('Store', () => {
     store.dispatch('TICK', undefined, 40_000);
     expect(setItemSpy).toHaveBeenCalled();
     setItemSpy.mockRestore();
+  });
+
+  it('caps break debt at MIN_CREDIT (-15 minutes) during live ticks and session recovery', () => {
+    const startTs = 1_700_000_000_000;
+    const s1 = new Store(startTs);
+    s1.dispatch('START_WORK', undefined, startTs);
+    // Work 180s in kiwi -> 60s credit
+    s1.dispatch('START_BREAK', undefined, startTs + 180_000);
+    // Tick 3 hours into break -> capped at -15 min (-900s)
+    s1.dispatch('TICK', undefined, startTs + 180_000 + 3 * 3_600_000);
+    expect(s1.getState().breakCredit).toBe(AccrualEngine.MIN_CREDIT);
+    s1.flushPersistence(startTs + 180_000 + 3 * 3_600_000);
+
+    // Reopen 2 hours later (within 6h recovery window) -> stays capped at -15 min (-900s)
+    const recovered = new Store(startTs + 180_000 + 5 * 3_600_000);
+    expect(recovered.getState().status).toBe(STATUS.BREAK);
+    expect(recovered.getState().breakCredit).toBe(AccrualEngine.MIN_CREDIT);
   });
 });

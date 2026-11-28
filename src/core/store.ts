@@ -89,7 +89,7 @@ export class Store {
       if (rawCredit !== null) {
         const parsed = Number.parseFloat(rawCredit);
         if (Number.isFinite(parsed)) {
-          savedCredit = Math.min(parsed, AccrualEngine.MAX_CREDIT);
+          savedCredit = AccrualEngine.clampCredit(parsed);
         }
       }
       const rawMode = localStorage.getItem(STORAGE_KEYS.MODE);
@@ -435,10 +435,7 @@ export class Store {
       this.state.workTime += deltaSec;
       const earned = AccrualEngine.calculateCredit(this.state.mode, deltaSec);
       this.sessionEarnedCredit += earned;
-      this.state.breakCredit = Math.min(
-        this.state.breakCredit + earned,
-        AccrualEngine.MAX_CREDIT
-      );
+      this.state.breakCredit = AccrualEngine.clampCredit(this.state.breakCredit + earned);
       const naturalCredit = Math.max(0, this.state.breakCredit - this.purchasedCreditBalance);
       if (naturalCredit > this.sessionPeakNaturalCredit) {
         this.sessionPeakNaturalCredit = naturalCredit;
@@ -449,7 +446,7 @@ export class Store {
       }
     } else if (this.state.status === STATUS.BREAK) {
       const prevCredit = this.state.breakCredit;
-      this.state.breakCredit -= deltaSec;
+      this.state.breakCredit = AccrualEngine.clampCredit(this.state.breakCredit - deltaSec);
       this.purchasedCreditBalance = Math.max(0, this.purchasedCreditBalance - deltaSec);
 
       if (this.state.breakCredit <= 0) {

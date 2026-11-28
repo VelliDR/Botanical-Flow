@@ -23,4 +23,12 @@ describe('AccrualEngine', () => {
     expect(isMode('apple')).toBe(false);
     expect(isMode(null)).toBe(false);
   });
+
+  it('clamps credit between MIN_CREDIT (-15m) and MAX_CREDIT (75m)', () => {
+    expect(AccrualEngine.MIN_CREDIT).toBe(-15 * 60);
+    expect(AccrualEngine.clampCredit(-6600)).toBe(-900);
+    expect(AccrualEngine.clampCredit(9999)).toBe(AccrualEngine.MAX_CREDIT);
+    expect(AccrualEngine.clampCredit(120)).toBe(120);
+    expect(AccrualEngine.clampCredit(Number.NaN)).toBe(0);
+  });
 });
