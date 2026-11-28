@@ -746,9 +746,7 @@ input[type="radio"]:checked + .mode-label {
   transform: translate(-50%, -50%);
   z-index: 1100;
   max-height: 86dvh;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
+  overflow: hidden;
   width: min(94vw, 680px);
   min-width: 0;
   padding: 22px;
@@ -766,6 +764,7 @@ input[type="radio"]:checked + .mode-label {
   width: 100%;
   gap: 12px;
   flex-wrap: wrap;
+  flex: 0 0 auto;
 }
 
 .hub-header h2 {
@@ -796,6 +795,7 @@ input[type="radio"]:checked + .mode-label {
 
 .hub-tabs {
   display: flex;
+  flex: 0 0 auto;
   gap: 6px;
   width: 100%;
   background: rgba(255, 255, 255, 0.03);
@@ -803,10 +803,11 @@ input[type="radio"]:checked + .mode-label {
   border-radius: 14px;
   border: 1px solid var(--card-border);
   overflow-x: auto;
+  overflow-y: hidden;
 }
 
 .hub-tab {
-  flex: 1;
+  flex: 1 0 auto;
   min-width: fit-content;
   background: transparent;
   border: 1px solid transparent;
@@ -834,12 +835,22 @@ input[type="radio"]:checked + .mode-label {
 .hub-panel {
   width: 100%;
   display: none;
+  flex: 1 1 auto;
+  min-height: 0;
   flex-direction: column;
   gap: 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 2px 4px;
 }
 
 .hub-panel.active {
   display: flex;
+}
+
+.showcase-modal > .btn {
+  flex: 0 0 auto;
 }
 
 .section-heading {
@@ -854,6 +865,7 @@ input[type="radio"]:checked + .mode-label {
 }
 
 .market-lock-banner {
+  flex: 0 0 auto;
   background: rgba(255, 59, 48, 0.12);
   border: 1px solid rgba(255, 59, 48, 0.35);
   color: #ff9f9a;
@@ -1579,6 +1591,19 @@ input[type="radio"]:checked + .mode-label {
     width: 92vw;
     min-width: 0;
     padding: 18px;
+  }
+}
+
+@media (max-height: 500px) {
+  .showcase-modal {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .hub-panel {
+    flex: 0 0 auto;
+    overflow-y: visible;
   }
 }
 
