@@ -27,6 +27,24 @@ export class HardwareService {
     const initAudio = (): void => {
       if (!this.audioCtx) {
         this.audioCtx = this.createAudioContext();
+        // Unlock iOS WebKit audio session with a silent 1-sample buffer, then immediately
+        // suspend so the hardware Audio DSP consumes 0% battery until playChime() runs.
+        if (this.audioCtx) {
+          try {
+            const silent = this.audioCtx.createBuffer(1, 1, 22050);
+            const src = this.audioCtx.createBufferSource();
+            src.buffer = silent;
+            src.connect(this.audioCtx.destination);
+            src.start(0);
+          } catch {
+            // Ignore unlock errors
+          }
+          setTimeout(() => {
+            if (this.audioCtx && this.audioCtx.state === 'running' && this.suspendTimeout === null) {
+              this.audioCtx.suspend().catch(() => {});
+            }
+          }, 80);
+        }
       }
       document.removeEventListener('pointerdown', initAudio);
       document.removeEventListener('click', initAudio);

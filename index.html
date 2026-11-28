@@ -14,17 +14,24 @@
     <script>window.addEventListener('DOMContentLoaded', () => document.documentElement.classList.add('loaded'));</script>
 </head>
 <body class="kiwi">
-    <!-- Ambient HUD -->
+    <!-- Ambient HUD (AMOLED Ultra-Low-Power AOD) -->
     <div id="ambient-hud" class="ambient-hud" style="display: none;">
-        <img id="ambient-mode-icon" src="kiwi.png" alt="Ambient Mode Icon" style="width: 120px; height: 120px; object-fit: contain; opacity: 0.35; margin-bottom: 24px;">
-        <h1 id="ambient-time" class="ambient-time">00:00</h1>
-        <p id="ambient-status" class="ambient-status">🥝 Kivi • IDLE</p>
-        <p class="ambient-hint" style="font-size: 0.85rem; color: rgba(255, 255, 255, 0.35); margin-top: 24px; letter-spacing: 0.5px;">Çıkmak için ekrana dokunun</p>
+        <div id="ambient-content" class="ambient-content">
+            <img id="ambient-mode-icon" class="ambient-mode-icon" src="kiwi.png" alt="Ambient Mode Icon">
+            <h1 id="ambient-time" class="ambient-time">0 dk</h1>
+            <p id="ambient-status" class="ambient-status">🥝 Kivi • IDLE</p>
+        </div>
+        <div id="ambient-controls" class="ambient-controls">
+            <button id="btn-ambient-eco" class="ambient-pill" type="button">⚡ Ultra Pil: Dakika</button>
+            <button id="btn-ambient-wakelock" class="ambient-pill" type="button">🔋 Ekran Uykusu: Serbest</button>
+        </div>
+        <p class="ambient-hint">Çıkmak için ekrana dokunun</p>
     </div>
 
     <!-- Top Right Hub Triggers -->
     <div id="top-actions" class="top-actions">
-        <button id="btn-ambient" class="btn btn-showcase btn-icon-only" title="Ambiyans Modu" aria-label="Ambiyans Modu">🌙</button>
+        <button id="btn-wakelock" class="btn btn-showcase btn-icon-only" title="Ekranı Açık Tut (Wake Lock): Kapalı — Pil Tasarrufu" aria-label="Ekranı Açık Tut">🔋</button>
+        <button id="btn-ambient" class="btn btn-showcase btn-icon-only" title="AMOLED Ambiyans Modu" aria-label="Ambiyans Modu">🌙</button>
         <button id="btn-showcase" class="btn btn-showcase">🧺 Sepet (0/6)</button>
         <button id="btn-market" class="btn btn-showcase">🏪 Pazar • 0 🪙</button>
     </div>

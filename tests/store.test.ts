@@ -210,15 +210,14 @@ describe('Store', () => {
     store.dispatch('START_WORK', undefined, 10_000);
     const setItemSpy = vi.spyOn(Storage.prototype, 'setItem');
 
-    // Ticks at +1s, +2s, +3s, +4s should NOT hit localStorage
-    store.dispatch('TICK', undefined, 11_000);
-    store.dispatch('TICK', undefined, 12_000);
-    store.dispatch('TICK', undefined, 13_000);
-    store.dispatch('TICK', undefined, 14_000);
+    // Ticks within 30s throttle window should NOT hit localStorage
+    store.dispatch('TICK', undefined, 15_000);
+    store.dispatch('TICK', undefined, 25_000);
+    store.dispatch('TICK', undefined, 39_000);
     expect(setItemSpy).not.toHaveBeenCalled();
 
-    // Tick at +5s persists once
-    store.dispatch('TICK', undefined, 15_000);
+    // Tick at +30s persists once
+    store.dispatch('TICK', undefined, 40_000);
     expect(setItemSpy).toHaveBeenCalled();
     setItemSpy.mockRestore();
   });

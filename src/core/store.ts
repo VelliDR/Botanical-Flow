@@ -61,7 +61,7 @@ interface PersistedActiveSession {
 const BURNOUT_THRESHOLD_SEC = 110 * 60;
 const DEBT_TIERS: readonly DebtTier[] = [120, 300, 900];
 const MAX_RECOVERY_GAP_MS = 6 * 60 * 60 * 1000; // 6 hours max recovery window after mobile tab kill
-const TICK_PERSIST_INTERVAL_MS = 5000; // Throttle disk writes during active ticking
+const TICK_PERSIST_INTERVAL_MS = 30_000; // Throttle disk writes during active ticking (immediate on transitions/pagehide)
 
 function isDebtTier(value: unknown): value is DebtTier {
   return value === 120 || value === 300 || value === 900;

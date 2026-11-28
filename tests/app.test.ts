@@ -2,7 +2,54 @@ import 'fake-indexeddb/auto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { formatTime, initApp } from '../src/ui/app.ts';
+import { MODE, STATUS, type AppState } from '../src/core/store.ts';
+import {
+  computeNextTickDelayMs,
+  formatAmbientMinutes,
+  formatTime,
+  initApp
+} from '../src/ui/app.ts';
+
+function makeAppState(overrides: Partial<AppState> = {}): AppState {
+  return {
+    status: STATUS.IDLE,
+    mode: MODE.KIWI,
+    workMode: MODE.KIWI,
+    breakCredit: 0,
+    workTime: 0,
+    breakEndedAlert: false,
+    debtTiersReached: [],
+    burnoutAlert: false,
+    completedCycle: null,
+    ...overrides
+  };
+}
+
+describe('formatAmbientMinutes & computeNextTickDelayMs', () => {
+  it('formats AOD minutes cleanly without seconds churn or negative zero', () => {
+    expect(formatAmbientMinutes(0)).toBe('0 dk');
+    expect(formatAmbientMinutes(45, true)).toBe('< 1 dk');
+    expect(formatAmbientMinutes(25 * 60)).toBe('25 dk');
+    expect(formatAmbientMinutes(65 * 60)).toBe('1s 05dk');
+    expect(formatAmbientMinutes(-20)).toBe('0 dk');
+    expect(formatAmbientMinutes(-125)).toBe('-2 dk');
+  });
+
+  it('schedules 0 wakeups in IDLE, 60s in Ambient Eco WORKING, and exact wake on break end', () => {
+    expect(computeNextTickDelayMs(makeAppState({ status: STATUS.IDLE }), true, true)).toBeNull();
+    expect(computeNextTickDelayMs(makeAppState({ status: STATUS.WORKING, workTime: 10 }), false, true)).toBe(1000);
+    expect(computeNextTickDelayMs(makeAppState({ status: STATUS.WORKING, workTime: 10 }), true, false)).toBe(1000);
+
+    // Ambient Eco WORKING at 10s into minute -> sleeps 50s until next minute
+    expect(computeNextTickDelayMs(makeAppState({ status: STATUS.WORKING, workTime: 10 }), true, true)).toBe(50_000);
+
+    // Ambient Eco BREAK with 23s remaining -> wakes in exactly 23s so break chime is never late
+    expect(computeNextTickDelayMs(makeAppState({ status: STATUS.BREAK, breakCredit: 23 }), true, true)).toBe(23_000);
+
+    // Ambient Eco BREAK with 5m 15s remaining -> sleeps 15s to 5m boundary
+    expect(computeNextTickDelayMs(makeAppState({ status: STATUS.BREAK, breakCredit: 315 }), true, true)).toBe(15_000);
+  });
+});
 
 describe('formatTime', () => {
   it('formats zero, minutes, and hours cleanly', () => {
@@ -63,10 +110,34 @@ describe('initApp DOM integration', () => {
     expect(btnBreak.style.display).toBe('none');
     expect(btnMarket.disabled).toBe(false);
 
-    // Ambient button enters Ambient HUD and clicking HUD exits cleanly
+    // Ambient button enters Ambient HUD; Eco & Wake Lock pills toggle in-place without closing HUD
+    const btnAmbientEco = document.getElementById('btn-ambient-eco') as HTMLButtonElement;
+    const btnAmbientWakeLock = document.getElementById('btn-ambient-wakelock') as HTMLButtonElement;
+    const btnWakeLock = document.getElementById('btn-wakelock') as HTMLButtonElement;
+    const ambientTime = document.getElementById('ambient-time') as HTMLElement;
+
     btnAmbient.click();
     expect(ambientHud.style.display).toBe('flex');
     expect(document.body.classList.contains('is-ambient')).toBe(true);
+    expect(ambientTime.textContent).toBe('0 dk');
+
+    btnAmbientEco.click();
+    expect(ambientHud.style.display).toBe('flex');
+    expect(ambientTime.textContent).toBe('00:00');
+    expect(localStorage.getItem('bf_ambient_eco')).toBe('0');
+
+    btnAmbientWakeLock.click();
+    expect(ambientHud.style.display).toBe('flex');
+    expect(localStorage.getItem('bf_wake_lock')).toBe('1');
+    expect(btnWakeLock.textContent).toBe('☀️');
+
+    // Toggle back to Eco + Sleep-allowed defaults and exit Ambient HUD
+    btnAmbientEco.click();
+    btnAmbientWakeLock.click();
+    expect(localStorage.getItem('bf_ambient_eco')).toBe('1');
+    expect(localStorage.getItem('bf_wake_lock')).toBe('0');
+    expect(btnWakeLock.textContent).toBe('🔋');
+
     ambientHud.click();
     expect(ambientHud.style.display).toBe('none');
     expect(document.body.classList.contains('is-ambient')).toBe(false);

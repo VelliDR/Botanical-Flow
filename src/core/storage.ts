@@ -25,7 +25,9 @@ export const STORAGE_KEYS = {
   BADGES: 'bf_badges',
   STATS: 'bf_stats',
   MARKET: 'bf_market',
-  LAST_BACKUP: 'bf_last_backup'
+  LAST_BACKUP: 'bf_last_backup',
+  WAKE_LOCK_ENABLED: 'bf_wake_lock',
+  AMBIENT_ECO_MODE: 'bf_ambient_eco'
 } as const;
 
 interface BackupPayload {

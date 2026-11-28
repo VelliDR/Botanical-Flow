@@ -22,7 +22,7 @@ import {
   type MarketState,
   type ThemeId
 } from '../core/market.ts';
-import { StorageManager } from '../core/storage.ts';
+import { STORAGE_KEYS, StorageManager } from '../core/storage.ts';
 import {
   STATUS,
   store,
@@ -121,6 +121,114 @@ export function formatTime(seconds: number): string {
   return isNegative && absSec > 0 ? `-${formatted}` : formatted;
 }
 
+const AMBIENT_PIXEL_SHIFTS: readonly [number, number][] = [
+  [0, 0],
+  [-4, -3],
+  [3, -4],
+  [4, 2],
+  [-3, 4],
+  [-2, -4],
+  [4, -1],
+  [-4, 3]
+];
+
+const BURNOUT_THRESHOLD_SEC = 110 * 60;
+const BREAK_CRITICAL_THRESHOLDS = [0, -120, -300, -900] as const;
+
+/**
+ * Formats seconds as AMOLED AOD-friendly minute text (no 1 Hz seconds jitter).
+ */
+export function formatAmbientMinutes(
+  seconds: number,
+  isCountdown = false
+): string {
+  if (!Number.isFinite(seconds)) {
+    return '0 dk';
+  }
+  if (isCountdown && seconds > 0 && seconds < 60) {
+    return '< 1 dk';
+  }
+  const isNegative = seconds < 0;
+  const totalMinutes = Math.floor(Math.abs(seconds) / 60);
+  if (totalMinutes === 0) {
+    return '0 dk';
+  }
+  const h = Math.floor(totalMinutes / 60);
+  const m = totalMinutes % 60;
+  const formatted = h > 0 ? `${h}s ${m.toString().padStart(2, '0')}dk` : `${m} dk`;
+  return isNegative ? `-${formatted}` : formatted;
+}
+
+/**
+ * Computes optimal next tick delay in milliseconds:
+ * - IDLE: null (zero wakeups)
+ * - Normal / Seconds mode: 1000 ms (1 Hz)
+ * - Ambient Ultra-Battery (AOD) mode: aligns to minute boundaries (up to 60s) while still waking
+ *   on exact break/debt/burnout thresholds so alerts never fire late.
+ */
+export function computeNextTickDelayMs(
+  state: Readonly<AppState>,
+  ambientMode: boolean,
+  ambientEcoMode: boolean
+): number | null {
+  if (state.status === STATUS.IDLE) {
+    return null;
+  }
+  if (!ambientMode || !ambientEcoMode) {
+    return 1000;
+  }
+
+  if (state.status === STATUS.WORKING) {
+    const secIntoMin = state.workTime % 60;
+    const toNextMinSec = 60 - secIntoMin;
+    const toBurnoutSec =
+      state.workTime < BURNOUT_THRESHOLD_SEC ? BURNOUT_THRESHOLD_SEC - state.workTime : Infinity;
+    const waitSec = Math.min(toNextMinSec, toBurnoutSec);
+    return Math.max(1000, Math.ceil(waitSec * 1000));
+  }
+
+  // STATUS.BREAK: wake on next displayed minute OR exact critical debt threshold (0, -2m, -5m, -15m)
+  let toNextThresholdSec = Infinity;
+  for (const threshold of BREAK_CRITICAL_THRESHOLDS) {
+    const diff = state.breakCredit - threshold;
+    if (diff > 0 && diff < toNextThresholdSec) {
+      toNextThresholdSec = diff;
+    }
+  }
+
+  let toNextMinSec: number;
+  if (state.breakCredit > 60) {
+    const rem = state.breakCredit % 60;
+    toNextMinSec = rem > 0 ? rem : 60;
+  } else if (state.breakCredit > 0) {
+    toNextMinSec = state.breakCredit;
+  } else {
+    toNextMinSec = 60 - (Math.abs(state.breakCredit) % 60);
+  }
+
+  const waitSec = Math.min(toNextMinSec, toNextThresholdSec);
+  return Math.max(1000, Math.ceil(waitSec * 1000));
+}
+
+function readBoolPref(key: string, defaultValue: boolean): boolean {
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw === '1') return true;
+    if (raw === '0') return false;
+  } catch {
+    // Ignore storage errors
+  }
+  return defaultValue;
+}
+
+function writeBoolPref(key: string, value: boolean): void {
+  try {
+    localStorage.setItem(key, value ? '1' : '0');
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export function initApp(): void {
   const el = {
     btnWork: getById<HTMLButtonElement>('btn-work'),
@@ -139,6 +247,7 @@ export function initApp(): void {
     btnCloseBackup: getById<HTMLButtonElement>('btn-close-backup'),
 
     topActions: getById<HTMLElement>('top-actions'),
+    btnWakeLock: getById<HTMLButtonElement>('btn-wakelock'),
     btnAmbient: getById<HTMLButtonElement>('btn-ambient'),
     btnShowcase: getById<HTMLButtonElement>('btn-showcase'),
     btnMarket: getById<HTMLButtonElement>('btn-market'),
@@ -184,8 +293,11 @@ export function initApp(): void {
     newBadgesContainer: getById<HTMLElement>('new-badges-container'),
 
     ambientHud: getById<HTMLElement>('ambient-hud'),
+    ambientContent: getById<HTMLElement>('ambient-content'),
     ambientTime: getById<HTMLElement>('ambient-time'),
     ambientStatus: getById<HTMLElement>('ambient-status'),
+    btnAmbientEco: getById<HTMLButtonElement>('btn-ambient-eco'),
+    btnAmbientWakeLock: getById<HTMLButtonElement>('btn-ambient-wakelock'),
     mainCard: document.querySelector<HTMLElement>('.glass-card'),
 
     uiModeIcon: getById<HTMLImageElement>('ui-mode-icon'),
@@ -200,11 +312,14 @@ export function initApp(): void {
   HardwareManager.init();
 
   let ambientMode = false;
+  let ambientEcoMode = readBoolPref(STORAGE_KEYS.AMBIENT_ECO_MODE, true);
+  let wakeLockEnabled = readBoolPref(STORAGE_KEYS.WAKE_LOCK_ENABLED, false);
+  let pixelShiftIdx = 0;
   let activeTab: HubTab = 'basket';
   let selectedBasketUid: string | null = null;
   let marketState: MarketState = StorageManager.getMarketState();
   let notificationTimer: ReturnType<typeof setTimeout> | null = null;
-  let tickTimer: ReturnType<typeof setInterval> | null = null;
+  let tickTimer: ReturnType<typeof setTimeout> | null = null;
   let cycleQueue: Promise<void> = Promise.resolve();
 
   const dirtyTabs: Record<HubTab, boolean> = {
@@ -245,17 +360,42 @@ export function initApp(): void {
     document.body.classList.remove('modal-open');
   }
 
-  function syncTickLoop(status: Status): void {
-    if (status === STATUS.IDLE) {
-      if (tickTimer !== null) {
-        clearInterval(tickTimer);
-        tickTimer = null;
-      }
-    } else if (tickTimer === null) {
-      tickTimer = setInterval(() => {
-        store.dispatch('TICK');
-      }, 1000);
+  function syncWakeLock(status: Status): void {
+    // Only keep screen awake if the user explicitly enabled Wake Lock AND a session is active.
+    // Never hold Wake Lock in IDLE so forgetting the phone open never drains the battery.
+    HardwareManager.setAwakeMode(wakeLockEnabled && status !== STATUS.IDLE);
+  }
+
+  function updateBatteryControls(): void {
+    el.btnWakeLock.textContent = wakeLockEnabled ? '☀️' : '🔋';
+    el.btnWakeLock.title = wakeLockEnabled
+      ? 'Ekranı Açık Tut (Wake Lock): Açık — Kapatmak için dokun'
+      : 'Ekranı Açık Tut (Wake Lock): Kapalı — Pil Tasarrufu (Ekran kapansa da sayaç sürer)';
+
+    el.btnAmbientEco.textContent = ambientEcoMode
+      ? '⚡ Ultra Pil: Dakika'
+      : '⏱️ Gösterim: Saniye';
+    el.btnAmbientEco.classList.toggle('active', ambientEcoMode);
+
+    el.btnAmbientWakeLock.textContent = wakeLockEnabled
+      ? '☀️ Ekran: Açık Kalır'
+      : '🔋 Ekran Uykusu: Serbest';
+    el.btnAmbientWakeLock.classList.toggle('active', !wakeLockEnabled);
+  }
+
+  function scheduleTickLoop(state: Readonly<AppState>): void {
+    if (tickTimer !== null) {
+      clearTimeout(tickTimer);
+      tickTimer = null;
     }
+    const delayMs = computeNextTickDelayMs(state, ambientMode, ambientEcoMode);
+    if (delayMs === null) {
+      return;
+    }
+    tickTimer = setTimeout(() => {
+      tickTimer = null;
+      store.dispatch('TICK');
+    }, delayMs);
   }
 
   let domCache: DomCache = {
@@ -1173,17 +1313,36 @@ export function initApp(): void {
       }
     }
 
-    // 2. Ambient Mode branch
+    // 2. Ambient Mode branch (AMOLED Low-Luminance + AOD Minute Updates + Burn-in Pixel Shift)
     if (ambientMode) {
-      const timeToDisplay = state.status === STATUS.WORKING ? state.workTime : state.breakCredit;
-      const ambientTimeStr = formatTime(timeToDisplay);
+      const isWorking = state.status === STATUS.WORKING;
+      const timeToDisplay = isWorking ? state.workTime : state.breakCredit;
+      const ambientTimeStr = ambientEcoMode
+        ? formatAmbientMinutes(timeToDisplay, state.status === STATUS.BREAK)
+        : formatTime(timeToDisplay);
+      const ambientDebt = !isWorking && state.breakCredit < 0;
       if (domCache.ambientTimeText !== ambientTimeStr) {
         el.ambientTime.textContent = ambientTimeStr;
+        if (domCache.ambientTimeText !== null && ambientEcoMode) {
+          pixelShiftIdx = (pixelShiftIdx + 1) % AMBIENT_PIXEL_SHIFTS.length;
+          const [dx, dy] = AMBIENT_PIXEL_SHIFTS[pixelShiftIdx]!;
+          el.ambientContent.style.transform = `translate3d(${dx}px, ${dy}px, 0)`;
+        }
         domCache.ambientTimeText = ambientTimeStr;
+      }
+      if (domCache.isDebt !== ambientDebt) {
+        el.ambientTime.classList.toggle('debt', ambientDebt);
+        domCache.isDebt = ambientDebt;
       }
 
       const modeText = state.mode === MODE.KIWI ? '🥝 Kivi' : '🍓 Çilek';
-      const ambientStatusStr = `${modeText} • ${state.status}`;
+      const statusLabel =
+        state.status === STATUS.WORKING
+          ? 'ODAK'
+          : state.status === STATUS.BREAK
+            ? 'MOLA'
+            : 'HAZIR';
+      const ambientStatusStr = `${modeText} • ${statusLabel}`;
       if (domCache.ambientStatusText !== ambientStatusStr) {
         el.ambientStatus.textContent = ambientStatusStr;
         domCache.ambientStatusText = ambientStatusStr;
@@ -1283,6 +1442,7 @@ export function initApp(): void {
     ambientMode = false;
     document.body.classList.remove('is-ambient');
     el.ambientHud.style.display = 'none';
+    el.ambientContent.style.transform = '';
     mainCard.style.display = 'flex';
     mainCard.style.opacity = '1';
     mainCard.style.pointerEvents = 'auto';
@@ -1298,10 +1458,14 @@ export function initApp(): void {
       // Ignore fullscreen exit errors
     }
 
-    HardwareManager.setAwakeMode(store.getState().status !== STATUS.IDLE);
+    // Catch up immediately on exit from 60s AOD mode and switch back to 1 Hz
+    store.dispatch('TICK');
+    const latest = store.getState();
+    syncWakeLock(latest.status);
+    scheduleTickLoop(latest);
     resetRenderCache();
     if (shouldRender) {
-      renderUI(store.getState());
+      renderUI(latest);
     }
   }
 
@@ -1326,9 +1490,11 @@ export function initApp(): void {
       // Ignore fullscreen request errors
     }
 
-    HardwareManager.setAwakeMode(true);
+    const latest = store.getState();
+    syncWakeLock(latest.status);
+    scheduleTickLoop(latest);
     resetRenderCache();
-    renderUI(store.getState());
+    renderUI(latest);
   }
 
   async function processCycleCompletion(cycle: CompletedCycle): Promise<void> {
@@ -1486,7 +1652,7 @@ export function initApp(): void {
   }
 
   function handleStateEffects(state: Readonly<AppState>): void {
-    HardwareManager.setAwakeMode(state.status !== STATUS.IDLE || ambientMode);
+    syncWakeLock(state.status);
 
     if (state.breakEndedAlert || state.burnoutAlert) {
       void HardwareManager.playChime();
@@ -1552,14 +1718,15 @@ export function initApp(): void {
     cycleQueue = cycleQueue.then(() => processCycleCompletion(cycle));
   }
 
-  // Initial theme, wallet, and live main-screen mini basket render
+  // Initial theme, battery prefs, wallet, and live main-screen mini basket render
   applyTheme(marketState.activeTheme);
+  updateBatteryControls();
   updateWalletBar();
   renderMiniBasket();
 
-  // Subscribe to Store (also starts/stops 1 Hz tick loop so IDLE burns zero CPU wakeups)
+  // Subscribe to Store (adaptive tick loop: 0 Hz idle, 1 Hz active, 60s AOD in Ambient Eco)
   store.subscribe((state) => {
-    syncTickLoop(state.status);
+    scheduleTickLoop(state);
     handleStateEffects(state);
     renderUI(state);
   });
@@ -1600,6 +1767,47 @@ export function initApp(): void {
 
   el.ambientHud.addEventListener('click', () => {
     exitAmbientMode();
+  });
+
+  el.btnAmbientEco.addEventListener('click', (e) => {
+    e.stopPropagation();
+    ambientEcoMode = !ambientEcoMode;
+    writeBoolPref(STORAGE_KEYS.AMBIENT_ECO_MODE, ambientEcoMode);
+    updateBatteryControls();
+    store.dispatch('TICK');
+    const latest = store.getState();
+    scheduleTickLoop(latest);
+    domCache.ambientTimeText = null;
+    renderUI(latest);
+  });
+
+  function toggleWakeLock(): void {
+    wakeLockEnabled = !wakeLockEnabled;
+    writeBoolPref(STORAGE_KEYS.WAKE_LOCK_ENABLED, wakeLockEnabled);
+    updateBatteryControls();
+    syncWakeLock(store.getState().status);
+  }
+
+  el.btnAmbientWakeLock.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleWakeLock();
+  });
+
+  el.btnWakeLock.addEventListener('click', () => {
+    HardwareManager.triggerVibration(el.btnWakeLock);
+    toggleWakeLock();
+    showToast(
+      wakeLockEnabled ? '☀️ Ekran Açık Tutma Açıldı' : '🔋 Pil Tasarrufu Aktif',
+      [
+        {
+          icon: wakeLockEnabled ? '☀️' : '🔋',
+          label: wakeLockEnabled ? 'Wake Lock Açık' : 'Ekran Uykusu Serbest',
+          sublabel: wakeLockEnabled
+            ? 'Aktif seansta ekran kapanmaz'
+            : 'Ekran kapansa da sayaç tam doğrulukla çalışır'
+        }
+      ]
+    );
   });
 
   const handleFullscreenChange = (): void => {

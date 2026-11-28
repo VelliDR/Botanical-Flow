@@ -18,7 +18,7 @@ Masaüstü ve mobil (özellikle iOS/WebKit) cihazlarda düşük pil tüketimi, s
     *   Pazar yerinden **Soğutucu Kalkanı** (çürüme/kayıp koruyucu), **Altın Gübre** (+%30 satış değeri), **Sepet Genişletme** (`6 → 8 → 10 → 12`) ve **OLED Kapsül Temaları** satın alabilirsiniz.
     *   **Mola Kredisi Satın Alma (`+5 dk / 40 🪙`):** Yalnızca **mola (`BREAK`)** durumundayken satın alınabilir. **Odaklanırken (`WORKING`) Pazar ve satış işlemleri hem arayüzde hem çekirdek durum makinesinde tamamen kilitlidir.**
 *   **Kanonik Rozetler & 30 Günlük Isı Haritası:** Eski 12 kanonik rozet ek sekmede korunur; son 30 günlük çalışma yoğunluğunuz ısı haritasında izlenir.
-*   **Ambient HUD:** Ekrana çift tıklayarak OLED pil dostu tam ekran ambiyans moduna geçilebilir.
+*   **AMOLED Ultra Pil Ambiyans (AOD) & Wake Lock Kontrolü:** Tam ekran siyah Ambiyans modu düşük parlaklık, yanma korumalı piksel kaydırma ve dakika bazlı (60× daha az uyandırma) güncellemeyle çalışır; isteğe bağlı saniye görünümü ve Ekranı Açık Tut (`Wake Lock`) anahtarı sunulur.
 *   **Çevrimdışı PWA & JSON Yedekleme (v2):** Workbox Service Worker ile çevrimdışı çalışır; oturumlar (IndexedDB), rozetler ve sepet/pazar durumu tek tıkla JSON olarak dışa aktarılıp geri yüklenebilir (eski v1 yedeklerle geriye dönük uyumludur).
 
 ## 🧺 10 Stüdyo Chibi Meyve Kuralları
