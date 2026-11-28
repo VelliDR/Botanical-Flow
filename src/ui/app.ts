@@ -62,6 +62,29 @@ const RARITY_LABELS: Record<string, string> = {
   legendary: 'Efsanevi'
 };
 
+interface BasketSlot {
+  readonly x: number;
+  readonly y: number;
+  readonly rot: number;
+  readonly z: number;
+  readonly scale: number;
+}
+
+const BASKET_SLOTS: readonly BasketSlot[] = [
+  { x: 50, y: 39, rot: -3, z: 2, scale: 0.96 },
+  { x: 34, y: 42, rot: -10, z: 2, scale: 0.94 },
+  { x: 66, y: 42, rot: 10, z: 2, scale: 0.94 },
+  { x: 22, y: 47, rot: -14, z: 2, scale: 0.9 },
+  { x: 78, y: 47, rot: 14, z: 2, scale: 0.9 },
+  { x: 42, y: 50, rot: 5, z: 3, scale: 1.0 },
+  { x: 58, y: 50, rot: -5, z: 3, scale: 1.0 },
+  { x: 29, y: 53, rot: -9, z: 3, scale: 0.98 },
+  { x: 71, y: 53, rot: 9, z: 3, scale: 0.98 },
+  { x: 50, y: 54, rot: 2, z: 4, scale: 1.03 },
+  { x: 38, y: 56, rot: -6, z: 4, scale: 1.0 },
+  { x: 62, y: 56, rot: 6, z: 4, scale: 1.0 }
+];
+
 function getById<T extends HTMLElement>(id: string): T {
   const element = document.getElementById(id);
   if (!element) {
@@ -139,7 +162,12 @@ export function initApp(): void {
 
     basketCapacityLabel: getById<HTMLElement>('basket-capacity-label'),
     basketCapFill: getById<HTMLElement>('basket-cap-fill'),
-    basketGrid: getById<HTMLElement>('basket-grid'),
+    basketFruitsLayer: getById<HTMLElement>('basket-fruits-layer'),
+    basketEmptyOverlay: getById<HTMLElement>('basket-empty-overlay'),
+    basketSelectedBar: getById<HTMLElement>('basket-selected-bar'),
+    miniBasketDock: getById<HTMLButtonElement>('mini-basket-dock'),
+    miniBasketFruits: getById<HTMLElement>('mini-basket-fruits'),
+    miniBasketBadge: getById<HTMLElement>('mini-basket-badge'),
     recipeList: getById<HTMLElement>('recipe-list'),
     marketStatusPill: getById<HTMLElement>('market-status-pill'),
     marketStatusHint: getById<HTMLElement>('market-status-hint'),
@@ -173,6 +201,7 @@ export function initApp(): void {
 
   let ambientMode = false;
   let activeTab: HubTab = 'basket';
+  let selectedBasketUid: string | null = null;
   let marketState: MarketState = StorageManager.getMarketState();
   let notificationTimer: ReturnType<typeof setTimeout> | null = null;
   let tickTimer: ReturnType<typeof setInterval> | null = null;
@@ -280,12 +309,38 @@ export function initApp(): void {
     }
   }
 
+  function renderMiniBasket(): void {
+    const count = marketState.basket.length;
+    const cap = marketState.basketCapacity;
+    el.miniBasketBadge.textContent =
+      count >= cap ? `Sepet: ${count}/${cap} • Dolu!` : `Sepet: ${count}/${cap}`;
+
+    el.miniBasketFruits.replaceChildren();
+    marketState.basket.forEach((item, idx) => {
+      const slot = BASKET_SLOTS[idx % BASKET_SLOTS.length]!;
+      const def = FRUITS[item.fruitId];
+      const img = document.createElement('img');
+      img.className = item.golden ? 'mini-fruit-img golden' : 'mini-fruit-img';
+      img.src = getAssetUrl(def.image);
+      img.alt = def.name;
+      img.loading = 'lazy';
+      img.style.setProperty('--slot-x', `${slot.x}%`);
+      img.style.setProperty('--slot-y', `${slot.y}%`);
+      img.style.setProperty('--slot-z', String(slot.z));
+      img.style.setProperty('--fruit-rot', `${slot.rot}deg`);
+      img.style.setProperty('--fruit-scale', String(slot.scale));
+      img.style.setProperty('--stagger-idx', String(idx));
+      el.miniBasketFruits.appendChild(img);
+    });
+  }
+
   function persistMarketState(next: MarketState): void {
     const coinsChanged = next.coins !== marketState.coins;
     marketState = next;
     StorageManager.saveMarketState(marketState);
     applyTheme(marketState.activeTheme);
     updateWalletBar();
+    renderMiniBasket();
     markHubDirty(['basket', 'market', 'encyclopedia']);
     if (coinsChanged) {
       triggerOneShotAnimation(el.walletCoins, 'coin-pop');
@@ -384,71 +439,145 @@ export function initApp(): void {
     });
   }
 
+  function renderSelectedFruitBar(status: Status): void {
+    const marketOpen = MarketEngine.canAccessMarket(status);
+    const selectedItem =
+      selectedBasketUid !== null
+        ? marketState.basket.find((b) => b.uid === selectedBasketUid) ?? null
+        : null;
+
+    if (!selectedItem) {
+      if (marketState.basket.length === 0) {
+        el.basketSelectedBar.style.display = 'none';
+        el.basketSelectedBar.replaceChildren();
+        return;
+      }
+      el.basketSelectedBar.style.display = 'flex';
+      el.basketSelectedBar.className = 'basket-selected-bar';
+      el.basketSelectedBar.replaceChildren();
+      const hint = document.createElement('div');
+      hint.className = 'basket-hint-caption';
+      hint.style.marginTop = '0';
+      hint.textContent = marketOpen
+        ? 'İncelemek veya satmak için sepetteki bir meyveye dokun 👆'
+        : '🔒 Odaklanırken satış kapalıdır • İncelemek için bir meyveye dokun';
+      el.basketSelectedBar.appendChild(hint);
+      return;
+    }
+
+    const def = FRUITS[selectedItem.fruitId];
+    const freshness = FruitEngine.getFreshnessStatus(selectedItem, marketState.decay, Date.now());
+    const value = getItemSellValue(selectedItem);
+
+    el.basketSelectedBar.style.display = 'flex';
+    el.basketSelectedBar.className = selectedItem.golden
+      ? 'basket-selected-bar golden'
+      : 'basket-selected-bar';
+    el.basketSelectedBar.replaceChildren();
+
+    const info = document.createElement('div');
+    info.className = 'basket-selected-info';
+
+    const thumb = document.createElement('img');
+    thumb.className = 'basket-selected-thumb';
+    thumb.src = getAssetUrl(def.image);
+    thumb.alt = def.name;
+
+    const textCol = document.createElement('div');
+    const title = document.createElement('div');
+    title.className = 'fruit-title';
+    title.textContent = selectedItem.golden ? `✨ ${def.name}` : def.name;
+
+    const meta = document.createElement('div');
+    meta.className = 'fruit-meta';
+    const freshLabel =
+      marketState.fridgeShields > 0
+        ? '🧊 Kalkanla Korunuyor'
+        : freshness === 'sensitive'
+          ? '⚠️ Hassas (Yakında sat)'
+          : '🌿 Taze';
+    meta.textContent = `${RARITY_LABELS[def.rarity] ?? def.rarity} • ${freshLabel} • ${value} 🪙`;
+
+    textCol.append(title, meta);
+    info.append(thumb, textCol);
+
+    const sellBtn = document.createElement('button');
+    sellBtn.className = 'btn btn-sm btn-primary';
+    sellBtn.textContent = marketOpen ? `Sat (+${value} 🪙)` : '🔒 Satış Kapalı';
+    sellBtn.disabled = !marketOpen;
+    sellBtn.addEventListener('click', () => {
+      HardwareManager.triggerVibration(sellBtn);
+      const res = MarketEngine.sellItem(marketState, selectedItem.uid, store.getState().status);
+      if (res.ok) {
+        selectedBasketUid = null;
+        persistMarketState(res.state);
+        showToast('🪙 Meyve Satıldı!', [
+          { image: def.image, label: def.name, sublabel: `+${res.coinsDelta ?? 0} 🪙` }
+        ]);
+      }
+    });
+
+    el.basketSelectedBar.append(info, sellBtn);
+  }
+
   function renderBasketTab(status: Status): void {
     const marketOpen = MarketEngine.canAccessMarket(status);
     el.basketCapacityLabel.textContent = `${marketState.basket.length} / ${marketState.basketCapacity}`;
     const capRatio = Math.min(100, (marketState.basket.length / marketState.basketCapacity) * 100);
     el.basketCapFill.style.width = `${capRatio.toFixed(0)}%`;
-    el.basketGrid.replaceChildren();
 
-    if (marketState.basket.length === 0) {
-      const empty = document.createElement('div');
-      empty.className = 'empty-hint';
-      empty.textContent =
-        'Sepetin şimdilik boş. 25+ dk odaklanarak ilk Chibi meyveni hasat edebilirsin!';
-      el.basketGrid.appendChild(empty);
-    } else {
-      const now = Date.now();
-      marketState.basket.forEach((item, idx) => {
-        const def = FRUITS[item.fruitId];
-        const freshness = FruitEngine.getFreshnessStatus(item, marketState.decay, now);
-        const value = getItemSellValue(item);
-
-        const card = document.createElement('div');
-        card.className = `fruit-card${item.golden ? ' golden' : ''}${
-          freshness === 'sensitive' ? ' sensitive' : ''
-        }${def.rarity === 'legendary' ? ' legendary' : ''}`;
-        card.style.setProperty('--stagger-idx', String(idx));
-
-        const img = document.createElement('img');
-        img.className = 'fruit-thumb';
-        img.src = getAssetUrl(def.image);
-        img.alt = def.name;
-        img.loading = 'lazy';
-
-        const title = document.createElement('div');
-        title.className = 'fruit-title';
-        title.textContent = item.golden ? `✨ ${def.name}` : def.name;
-
-        const meta = document.createElement('div');
-        meta.className = 'fruit-meta';
-        const freshLabel =
-          marketState.fridgeShields > 0
-            ? '🧊 Korunuyor'
-            : freshness === 'sensitive'
-              ? '⚠️ Hassas'
-              : '🌿 Taze';
-        meta.textContent = `${freshLabel} • ${value} 🪙`;
-
-        const sellBtn = document.createElement('button');
-        sellBtn.className = 'btn btn-sm btn-primary';
-        sellBtn.textContent = marketOpen ? `Sat (+${value} 🪙)` : '🔒 Satış Kapalı';
-        sellBtn.disabled = !marketOpen;
-        sellBtn.addEventListener('click', () => {
-          HardwareManager.triggerVibration(sellBtn);
-          const res = MarketEngine.sellItem(marketState, item.uid, store.getState().status);
-          if (res.ok) {
-            persistMarketState(res.state);
-            showToast('🪙 Meyve Satıldı!', [
-              { image: def.image, label: def.name, sublabel: `+${res.coinsDelta ?? 0} 🪙` }
-            ]);
-          }
-        });
-
-        card.append(img, title, meta, sellBtn);
-        el.basketGrid.appendChild(card);
-      });
+    // Clear stale selection if the fruit was sold/lost
+    if (
+      selectedBasketUid !== null &&
+      !marketState.basket.some((b) => b.uid === selectedBasketUid)
+    ) {
+      selectedBasketUid = null;
     }
+
+    el.basketFruitsLayer.replaceChildren();
+    el.basketEmptyOverlay.style.display = marketState.basket.length === 0 ? 'block' : 'none';
+
+    const now = Date.now();
+    marketState.basket.forEach((item, idx) => {
+      const slot = BASKET_SLOTS[idx % BASKET_SLOTS.length]!;
+      const def = FRUITS[item.fruitId];
+      const freshness = FruitEngine.getFreshnessStatus(item, marketState.decay, now);
+      const isSelected = selectedBasketUid === item.uid;
+
+      const node = document.createElement('button');
+      node.type = 'button';
+      node.className = `basket-fruit-node${item.golden ? ' golden' : ''}${
+        freshness === 'sensitive' ? ' sensitive' : ''
+      }${isSelected ? ' selected' : ''}`;
+      node.dataset.uid = item.uid;
+      node.title = `${def.name} (${getItemSellValue(item)} 🪙)`;
+      node.setAttribute('aria-label', `${def.name} seç`);
+      node.style.setProperty('--slot-x', `${slot.x}%`);
+      node.style.setProperty('--slot-y', `${slot.y}%`);
+      node.style.setProperty('--slot-z', String(slot.z));
+      node.style.setProperty('--fruit-rot', `${slot.rot}deg`);
+      node.style.setProperty('--fruit-scale', String(slot.scale));
+      node.style.setProperty('--stagger-idx', String(idx));
+
+      const img = document.createElement('img');
+      img.src = getAssetUrl(def.image);
+      img.alt = def.name;
+      img.loading = 'lazy';
+      node.appendChild(img);
+
+      node.addEventListener('click', () => {
+        HardwareManager.triggerVibration();
+        selectedBasketUid = selectedBasketUid === item.uid ? null : item.uid;
+        el.basketFruitsLayer.querySelectorAll<HTMLButtonElement>('.basket-fruit-node').forEach((n) => {
+          n.classList.toggle('selected', n.dataset.uid === selectedBasketUid);
+        });
+        renderSelectedFruitBar(store.getState().status);
+      });
+
+      el.basketFruitsLayer.appendChild(node);
+    });
+
+    renderSelectedFruitBar(status);
 
     // Combo Recipes with Mini Studio Chibi Ingredient Previews
     el.recipeList.replaceChildren();
@@ -1423,9 +1552,10 @@ export function initApp(): void {
     cycleQueue = cycleQueue.then(() => processCycleCompletion(cycle));
   }
 
-  // Initial theme & wallet render
+  // Initial theme, wallet, and live main-screen mini basket render
   applyTheme(marketState.activeTheme);
   updateWalletBar();
+  renderMiniBasket();
 
   // Subscribe to Store (also starts/stops 1 Hz tick loop so IDLE burns zero CPU wakeups)
   store.subscribe((state) => {
@@ -1521,6 +1651,11 @@ export function initApp(): void {
     enterAmbientMode();
   });
 
+  el.miniBasketDock.addEventListener('click', () => {
+    HardwareManager.triggerVibration(el.miniBasketDock);
+    openHub('basket');
+  });
+
   el.btnShowcase.addEventListener('click', () => {
     HardwareManager.triggerVibration(el.btnShowcase);
     openHub('basket');
@@ -1583,8 +1718,10 @@ export function initApp(): void {
 
       // Reload market state & reconcile canonical badges
       marketState = StorageManager.getMarketState();
+      selectedBasketUid = null;
       applyTheme(marketState.activeTheme);
       updateWalletBar();
+      renderMiniBasket();
 
       const allSessions = await StorageManager.getAllSessions();
       const stats = StorageManager.getStats();

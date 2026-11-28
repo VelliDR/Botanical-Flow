@@ -109,4 +109,46 @@ describe('initApp DOM integration', () => {
     expect(btnWork.style.display).toBe('block');
     expect(backupReminder.style.display).toBe('flex');
   });
+
+  it('renders fruits inside main-screen mini basket and supports picking & selling from the large woven basket', () => {
+    localStorage.setItem(
+      'bf_market',
+      JSON.stringify({
+        coins: 10,
+        basketCapacity: 6,
+        basket: [
+          { uid: 'k1', fruitId: 'kiwi', harvestedAt: Date.now() },
+          { uid: 'p1', fruitId: 'peach', harvestedAt: Date.now(), golden: true }
+        ],
+        encyclopedia: ['kiwi', 'peach']
+      })
+    );
+
+    initApp();
+
+    // Main screen live mini basket shows both Chibi fruits nestled inside
+    const miniDock = document.getElementById('mini-basket-dock') as HTMLButtonElement;
+    const miniFruits = document.querySelectorAll('#mini-basket-fruits .mini-fruit-img');
+    expect(miniFruits).toHaveLength(2);
+
+    // Tapping mini basket opens the large illustrated woven basket window
+    miniDock.click();
+    const basketNodes = document.querySelectorAll<HTMLButtonElement>(
+      '#basket-fruits-layer .basket-fruit-node'
+    );
+    expect(basketNodes).toHaveLength(2);
+
+    // Tap golden peach inside basket -> pops up selected and displays sell bar
+    basketNodes[1]!.click();
+    expect(basketNodes[1]!.classList.contains('selected')).toBe(true);
+    const sellBtn = document.querySelector('#basket-selected-bar button') as HTMLButtonElement;
+    expect(sellBtn).not.toBeNull();
+    expect(sellBtn.disabled).toBe(false);
+
+    // Selling peach awards 36 coins (28 * 1.3 = 36) and updates both large & mini baskets
+    sellBtn.click();
+    expect(document.querySelectorAll('#basket-fruits-layer .basket-fruit-node')).toHaveLength(1);
+    expect(document.querySelectorAll('#mini-basket-fruits .mini-fruit-img')).toHaveLength(1);
+    expect(document.getElementById('wallet-coins')?.textContent).toBe('46 🪙');
+  });
 });
