@@ -185,4 +185,41 @@ describe('Store', () => {
     expect(cycles[0]!.reachedMaxCredit).toBe(false);
     expect(cycles[1]!.reachedMaxCredit).toBe(false);
   });
+
+  it('recovers an active session after mobile reload within 6h and discards stale >6h snapshots', () => {
+    const startTs = 1_700_000_000_000;
+    const s1 = new Store(startTs);
+    s1.dispatch('START_WORK', undefined, startTs);
+    s1.dispatch('TICK', undefined, startTs + 600_000); // 10 min worked
+    s1.flushPersistence(startTs + 600_000);
+
+    // Reload 5 minutes later -> recovers seamlessly with 15 min total work & 5 min kiwi credit
+    const recovered = new Store(startTs + 900_000);
+    expect(recovered.getState().status).toBe(STATUS.WORKING);
+    expect(recovered.getState().workTime).toBeCloseTo(900);
+    expect(recovered.getState().breakCredit).toBeCloseTo(300);
+
+    // Reload 7 hours later (>6h window) -> cleanly discards stale active snapshot and stays IDLE
+    const stale = new Store(startTs + 8 * 3_600_000);
+    expect(stale.getState().status).toBe(STATUS.IDLE);
+    expect(localStorage.getItem(STORAGE_KEYS.ACTIVE_SESSION)).toBeNull();
+  });
+
+  it('throttles localStorage writes during active 1 Hz ticking to protect mobile battery/flash', () => {
+    const store = new Store(10_000);
+    store.dispatch('START_WORK', undefined, 10_000);
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem');
+
+    // Ticks at +1s, +2s, +3s, +4s should NOT hit localStorage
+    store.dispatch('TICK', undefined, 11_000);
+    store.dispatch('TICK', undefined, 12_000);
+    store.dispatch('TICK', undefined, 13_000);
+    store.dispatch('TICK', undefined, 14_000);
+    expect(setItemSpy).not.toHaveBeenCalled();
+
+    // Tick at +5s persists once
+    store.dispatch('TICK', undefined, 15_000);
+    expect(setItemSpy).toHaveBeenCalled();
+    setItemSpy.mockRestore();
+  });
 });

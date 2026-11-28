@@ -21,6 +21,7 @@ const STORE_NAME = 'sessions';
 export const STORAGE_KEYS = {
   BREAK_CREDIT: 'bf_break_credit',
   MODE: 'bf_mode',
+  ACTIVE_SESSION: 'bf_active_session',
   BADGES: 'bf_badges',
   STATS: 'bf_stats',
   MARKET: 'bf_market',
@@ -388,7 +389,8 @@ export class StorageService {
     document.body.appendChild(linkElement);
     linkElement.click();
     document.body.removeChild(linkElement);
-    URL.revokeObjectURL(url);
+    // Defer revokeObjectURL so iOS Safari / mobile browsers finish reading the blob before cleanup
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
 
     safeWriteStorage(STORAGE_KEYS.LAST_BACKUP, Date.now().toString());
   }

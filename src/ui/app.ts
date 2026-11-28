@@ -116,8 +116,10 @@ export function initApp(): void {
     btnCloseBackup: getById<HTMLButtonElement>('btn-close-backup'),
 
     topActions: getById<HTMLElement>('top-actions'),
+    btnAmbient: getById<HTMLButtonElement>('btn-ambient'),
     btnShowcase: getById<HTMLButtonElement>('btn-showcase'),
     btnMarket: getById<HTMLButtonElement>('btn-market'),
+    modalBackdrop: getById<HTMLElement>('modal-backdrop'),
     badgeShowcase: getById<HTMLElement>('badge-showcase'),
     btnCloseShowcase: getById<HTMLButtonElement>('btn-close-showcase'),
 
@@ -136,9 +138,12 @@ export function initApp(): void {
     },
 
     basketCapacityLabel: getById<HTMLElement>('basket-capacity-label'),
+    basketCapFill: getById<HTMLElement>('basket-cap-fill'),
     basketGrid: getById<HTMLElement>('basket-grid'),
     recipeList: getById<HTMLElement>('recipe-list'),
+    marketStatusPill: getById<HTMLElement>('market-status-pill'),
     marketStatusHint: getById<HTMLElement>('market-status-hint'),
+    marketFeatured: getById<HTMLElement>('market-featured'),
     marketGrid: getById<HTMLElement>('market-grid'),
     themeGrid: getById<HTMLElement>('theme-grid'),
     encyclopediaCount: getById<HTMLElement>('encyclopedia-count'),
@@ -170,7 +175,59 @@ export function initApp(): void {
   let activeTab: HubTab = 'basket';
   let marketState: MarketState = StorageManager.getMarketState();
   let notificationTimer: ReturnType<typeof setTimeout> | null = null;
+  let tickTimer: ReturnType<typeof setInterval> | null = null;
   let cycleQueue: Promise<void> = Promise.resolve();
+
+  const dirtyTabs: Record<HubTab, boolean> = {
+    basket: true,
+    market: true,
+    encyclopedia: true,
+    badges: true
+  };
+  let heatmapDirty = true;
+
+  function markHubDirty(tabs: HubTab[], includeHeatmap = false): void {
+    for (const t of tabs) {
+      dirtyTabs[t] = true;
+    }
+    if (includeHeatmap) {
+      heatmapDirty = true;
+    }
+  }
+
+  function isHubOpen(): boolean {
+    return el.badgeShowcase.style.display !== 'none';
+  }
+
+  function openHub(tab: HubTab): void {
+    if (tab === 'market' && !MarketEngine.canAccessMarket(store.getState().status)) {
+      return;
+    }
+    switchTab(tab);
+    el.modalBackdrop.style.display = 'block';
+    el.badgeShowcase.style.display = 'flex';
+    document.body.classList.add('modal-open');
+    void renderHubActiveTab();
+  }
+
+  function closeHub(): void {
+    el.badgeShowcase.style.display = 'none';
+    el.modalBackdrop.style.display = 'none';
+    document.body.classList.remove('modal-open');
+  }
+
+  function syncTickLoop(status: Status): void {
+    if (status === STATUS.IDLE) {
+      if (tickTimer !== null) {
+        clearInterval(tickTimer);
+        tickTimer = null;
+      }
+    } else if (tickTimer === null) {
+      tickTimer = setInterval(() => {
+        store.dispatch('TICK');
+      }, 1000);
+    }
+  }
 
   let domCache: DomCache = {
     mode: null,
@@ -202,6 +259,19 @@ export function initApp(): void {
     };
   }
 
+  function triggerOneShotAnimation(element: HTMLElement, className: string): void {
+    element.classList.remove('chibi-pop', 'chibi-boop', 'coin-pop');
+    void element.offsetWidth;
+    element.classList.add(className);
+    element.addEventListener(
+      'animationend',
+      () => {
+        element.classList.remove(className);
+      },
+      { once: true }
+    );
+  }
+
   function applyTheme(theme: ThemeId): void {
     if (theme === 'default') {
       document.body.removeAttribute('data-theme');
@@ -211,12 +281,17 @@ export function initApp(): void {
   }
 
   function persistMarketState(next: MarketState): void {
+    const coinsChanged = next.coins !== marketState.coins;
     marketState = next;
     StorageManager.saveMarketState(marketState);
     applyTheme(marketState.activeTheme);
     updateWalletBar();
-    if (el.badgeShowcase.style.display !== 'none') {
-      void renderHub();
+    markHubDirty(['basket', 'market', 'encyclopedia']);
+    if (coinsChanged) {
+      triggerOneShotAnimation(el.walletCoins, 'coin-pop');
+    }
+    if (isHubOpen()) {
+      void renderHubActiveTab();
     }
   }
 
@@ -252,12 +327,7 @@ export function initApp(): void {
         const img = document.createElement('img');
         img.src = getAssetUrl(entry.image);
         img.alt = entry.label;
-        img.style.width = '44px';
-        img.style.height = '44px';
-        img.style.objectFit = 'contain';
-        if (isLoss) {
-          img.style.filter = 'grayscale(0.85) opacity(0.7)';
-        }
+        img.className = isLoss ? 'toast-fruit-img loss' : 'toast-fruit-img';
         wrapper.appendChild(img);
       } else if (entry.icon) {
         const iconEl = document.createElement('div');
@@ -317,6 +387,8 @@ export function initApp(): void {
   function renderBasketTab(status: Status): void {
     const marketOpen = MarketEngine.canAccessMarket(status);
     el.basketCapacityLabel.textContent = `${marketState.basket.length} / ${marketState.basketCapacity}`;
+    const capRatio = Math.min(100, (marketState.basket.length / marketState.basketCapacity) * 100);
+    el.basketCapFill.style.width = `${capRatio.toFixed(0)}%`;
     el.basketGrid.replaceChildren();
 
     if (marketState.basket.length === 0) {
@@ -327,7 +399,7 @@ export function initApp(): void {
       el.basketGrid.appendChild(empty);
     } else {
       const now = Date.now();
-      for (const item of marketState.basket) {
+      marketState.basket.forEach((item, idx) => {
         const def = FRUITS[item.fruitId];
         const freshness = FruitEngine.getFreshnessStatus(item, marketState.decay, now);
         const value = getItemSellValue(item);
@@ -335,7 +407,8 @@ export function initApp(): void {
         const card = document.createElement('div');
         card.className = `fruit-card${item.golden ? ' golden' : ''}${
           freshness === 'sensitive' ? ' sensitive' : ''
-        }`;
+        }${def.rarity === 'legendary' ? ' legendary' : ''}`;
+        card.style.setProperty('--stagger-idx', String(idx));
 
         const img = document.createElement('img');
         img.className = 'fruit-thumb';
@@ -374,15 +447,20 @@ export function initApp(): void {
 
         card.append(img, title, meta, sellBtn);
         el.basketGrid.appendChild(card);
-      }
+      });
     }
 
-    // Combo Recipes
+    // Combo Recipes with Mini Studio Chibi Ingredient Previews
     el.recipeList.replaceChildren();
+    const ownedCounts = new Map<FruitId, number>();
+    for (const item of marketState.basket) {
+      ownedCounts.set(item.fruitId, (ownedCounts.get(item.fruitId) ?? 0) + 1);
+    }
+
     for (const recipe of BASKET_RECIPES) {
       const preview = MarketEngine.getRecipePreview(marketState, recipe);
       const card = document.createElement('div');
-      card.className = 'recipe-card';
+      card.className = preview.canCraft ? 'recipe-card ready' : 'recipe-card';
 
       const info = document.createElement('div');
       info.className = 'recipe-info';
@@ -394,14 +472,33 @@ export function initApp(): void {
       const desc = document.createElement('div');
       desc.className = 'fruit-meta';
       desc.textContent = preview.canCraft
-        ? `${recipe.description} — Hazır!`
-        : `${recipe.description} • Eksik: ${preview.missing.map((id) => FRUITS[id].name.replace('Chibi ', '')).join(', ')}`;
+        ? 'Tüm malzemeler sepette — kombo satışa hazır!'
+        : `Eksik: ${preview.missing.map((id) => FRUITS[id].name.replace('Chibi ', '')).join(', ')}`;
 
-      info.append(title, desc);
+      const row = document.createElement('div');
+      row.className = 'recipe-ingredients-row';
+      const usedInRow = new Map<FruitId, number>();
+      for (const ingId of recipe.ingredients) {
+        const def = FRUITS[ingId];
+        const used = usedInRow.get(ingId) ?? 0;
+        const hasIt = (ownedCounts.get(ingId) ?? 0) > used;
+        if (hasIt) {
+          usedInRow.set(ingId, used + 1);
+        }
+        const mini = document.createElement('img');
+        mini.className = hasIt ? 'recipe-mini-fruit owned' : 'recipe-mini-fruit missing';
+        mini.src = getAssetUrl(def.image);
+        mini.alt = def.name;
+        mini.title = hasIt ? `${def.name} (Sepette var)` : `${def.name} (Eksik)`;
+        mini.loading = 'lazy';
+        row.appendChild(mini);
+      }
+
+      info.append(title, desc, row);
 
       const craftBtn = document.createElement('button');
       craftBtn.className = 'btn btn-sm btn-primary';
-      craftBtn.textContent = marketOpen ? `Sepet Sat (+${preview.payout} 🪙)` : '🔒 Kapalı';
+      craftBtn.textContent = marketOpen ? `Sat (+${preview.payout} 🪙)` : '🔒 Kapalı';
       craftBtn.disabled = !marketOpen || !preview.canCraft;
       craftBtn.addEventListener('click', () => {
         HardwareManager.triggerVibration(craftBtn);
@@ -419,64 +516,184 @@ export function initApp(): void {
     }
   }
 
+  function createStockPips(filled: number, total: number): HTMLElement {
+    const pips = document.createElement('div');
+    pips.className = 'stock-pips';
+    for (let i = 0; i < total; i++) {
+      const pip = document.createElement('span');
+      pip.className = i < filled ? 'stock-pip filled' : 'stock-pip';
+      pips.appendChild(pip);
+    }
+    return pips;
+  }
+
+  function createSupplyCard(options: {
+    icon: string;
+    toneClass: string;
+    title: string;
+    desc: string;
+    pipsFilled: number;
+    pipsTotal: number;
+    priceLabel: string;
+    btnLabel: string;
+    enabled: boolean;
+    onClick: () => void;
+  }): HTMLElement {
+    const card = document.createElement('div');
+    card.className = 'market-card';
+
+    const head = document.createElement('div');
+    head.className = 'market-card-head';
+
+    const badge = document.createElement('div');
+    badge.className = `market-icon-badge ${options.toneClass}`;
+    badge.textContent = options.icon;
+
+    const headText = document.createElement('div');
+    headText.className = 'market-card-head-text';
+
+    const title = document.createElement('div');
+    title.className = 'fruit-title';
+    title.textContent = options.title;
+
+    headText.append(title, createStockPips(options.pipsFilled, options.pipsTotal));
+    head.append(badge, headText);
+
+    const desc = document.createElement('div');
+    desc.className = 'fruit-meta';
+    desc.textContent = options.desc;
+
+    const footer = document.createElement('div');
+    footer.className = 'market-card-footer';
+
+    const price = document.createElement('span');
+    price.className = 'market-price-tag';
+    price.textContent = options.priceLabel;
+
+    const btn = document.createElement('button');
+    btn.className = 'btn btn-sm btn-primary';
+    btn.textContent = options.btnLabel;
+    btn.disabled = !options.enabled;
+    btn.addEventListener('click', () => {
+      HardwareManager.triggerVibration(btn);
+      options.onClick();
+    });
+
+    footer.append(price, btn);
+    card.append(head, desc, footer);
+    return card;
+  }
+
   function renderMarketTab(state: Readonly<AppState>): void {
     const isBreak = state.status === STATUS.BREAK;
     const marketOpen = MarketEngine.canAccessMarket(state.status);
+
+    el.marketStatusPill.textContent = isBreak ? '🟢 Mola Tezgahı' : '🌙 Gece Tezgahı';
+    el.marketStatusPill.classList.toggle('break-live', isBreak);
     el.marketStatusHint.textContent = isBreak
-      ? '🟢 Mola aktif — Mola kredisi alabilirsin!'
-      : 'ℹ️ Mola kredisi yalnızca mola zamanında alınabilir';
+      ? 'Mola aktif — +5 dk mola kredisi satın alabilirsin!'
+      : 'Alışveriş açık • Mola kredisi yalnızca molada açılır';
 
-    el.marketGrid.replaceChildren();
-
-    // 1. Break Credit (+5 min) — ONLY during BREAK
+    // 1. Featured Hero Offer: Break Credit (+5 min) — ONLY during BREAK
+    el.marketFeatured.replaceChildren();
     const atMaxCredit = state.breakCredit >= AccrualEngine.MAX_CREDIT;
     const canBuyCredit =
       isBreak && !atMaxCredit && marketState.coins >= MARKET_PRICES.BREAK_CREDIT_5M;
-    const creditCard = createMarketCard(
-      '⏱️ +5 dk Mola Kredisi',
-      isBreak
-        ? atMaxCredit
-          ? 'Mola kredisi zaten 75 dk tavanında.'
-          : 'Mevcut molana anında +5 dakika kredi ekler.'
-        : 'Yalnızca moladayken satın alınabilir.',
-      `${MARKET_PRICES.BREAK_CREDIT_5M} 🪙`,
-      canBuyCredit,
-      true,
-      () => {
-        // Flush pending tick first with identical timestamp so any debt/alert side effects
-        // update marketState BEFORE buyBreakCredit reads it (prevents stale state overwrite).
-        const now = Date.now();
-        store.dispatch('TICK', undefined, now);
-        const res = MarketEngine.buyBreakCredit(
-          marketState,
-          store.getState().status,
-          (sec) => store.addPurchasedBreakCredit(sec, now)
-        );
-        if (res.ok) {
-          persistMarketState(res.state);
-          showToast('⏱️ Mola Kredisi Eklendi!', [
-            { icon: '⏱️', label: '+5 Dakika', sublabel: `-${MARKET_PRICES.BREAK_CREDIT_5M} 🪙` }
-          ]);
-        }
-      }
+    const creditPct = Math.max(
+      0,
+      Math.min(100, (state.breakCredit / AccrualEngine.MAX_CREDIT) * 100)
     );
-    el.marketGrid.appendChild(creditCard);
 
-    // 2. Fridge Shield
-    const canBuyShield =
-      marketOpen &&
-      marketState.fridgeShields < MARKET_LIMITS.MAX_SHIELD_STACK &&
-      marketState.coins >= MARKET_PRICES.FRIDGE_SHIELD;
+    const featuredCard = document.createElement('div');
+    featuredCard.className =
+      isBreak && !atMaxCredit ? 'market-featured-card break-ready' : 'market-featured-card';
+
+    const left = document.createElement('div');
+    left.className = 'market-featured-left';
+
+    const clockBadge = document.createElement('div');
+    clockBadge.className = 'market-icon-badge tone-break';
+    clockBadge.textContent = '⏱️';
+
+    const featText = document.createElement('div');
+    featText.style.flex = '1';
+
+    const featTitle = document.createElement('div');
+    featTitle.className = 'fruit-title';
+    featTitle.textContent = '+5 Dakika Mola Kredisi';
+
+    const featDesc = document.createElement('div');
+    featDesc.className = 'fruit-meta';
+    featDesc.textContent = isBreak
+      ? atMaxCredit
+        ? 'Mola kredisi zaten 75 dk tavanında.'
+        : 'Aktif molana anında +5 dk mola süresi ekler.'
+      : 'Yalnızca mola zamanındayken satın alınabilir.';
+
+    const meter = document.createElement('div');
+    meter.className = 'market-credit-meter';
+
+    const meterLabel = document.createElement('div');
+    meterLabel.id = 'market-credit-live-text';
+    meterLabel.className = 'fruit-meta';
+    meterLabel.textContent = `Mevcut Kredi: ${formatTime(state.breakCredit)} / 75:00`;
+
+    const meterBar = document.createElement('div');
+    meterBar.className = 'market-credit-bar';
+    const meterFill = document.createElement('div');
+    meterFill.id = 'market-credit-live-fill';
+    meterFill.className = 'market-credit-fill';
+    meterFill.style.width = `${creditPct.toFixed(1)}%`;
+    meterBar.appendChild(meterFill);
+    meter.append(meterLabel, meterBar);
+
+    featText.append(featTitle, featDesc, meter);
+    left.append(clockBadge, featText);
+
+    const buyCreditBtn = document.createElement('button');
+    buyCreditBtn.className = 'btn btn-sm btn-primary';
+    buyCreditBtn.textContent = isBreak
+      ? atMaxCredit
+        ? 'Tavanda'
+        : `Satın Al • ${MARKET_PRICES.BREAK_CREDIT_5M} 🪙`
+      : `🔒 Molada • ${MARKET_PRICES.BREAK_CREDIT_5M} 🪙`;
+    buyCreditBtn.disabled = !canBuyCredit;
+    buyCreditBtn.addEventListener('click', () => {
+      HardwareManager.triggerVibration(buyCreditBtn);
+      const now = Date.now();
+      store.dispatch('TICK', undefined, now);
+      const res = MarketEngine.buyBreakCredit(
+        marketState,
+        store.getState().status,
+        (sec) => store.addPurchasedBreakCredit(sec, now)
+      );
+      if (res.ok) {
+        persistMarketState(res.state);
+        showToast('⏱️ Mola Kredisi Eklendi!', [
+          { icon: '⏱️', label: '+5 Dakika', sublabel: `-${MARKET_PRICES.BREAK_CREDIT_5M} 🪙` }
+        ]);
+      }
+    });
+
+    featuredCard.append(left, buyCreditBtn);
+    el.marketFeatured.appendChild(featuredCard);
+
+    // 2. Boutique Supply & Upgrade Cards
+    el.marketGrid.replaceChildren();
+
+    const shieldsFull = marketState.fridgeShields >= MARKET_LIMITS.MAX_SHIELD_STACK;
     el.marketGrid.appendChild(
-      createMarketCard(
-        `🧊 Soğutucu Kalkanı (${marketState.fridgeShields}/${MARKET_LIMITS.MAX_SHIELD_STACK})`,
-        'Sepetteki meyveleri 1 kez kayıp veya çürümeden korur.',
-        marketState.fridgeShields >= MARKET_LIMITS.MAX_SHIELD_STACK
-          ? 'Dolu'
-          : `${MARKET_PRICES.FRIDGE_SHIELD} 🪙`,
-        canBuyShield,
-        false,
-        () => {
+      createSupplyCard({
+        icon: '🧊',
+        toneClass: 'tone-ice',
+        title: 'Soğutucu Kalkanı',
+        desc: 'Sepetteki meyveleri 1 kayıp veya çürümeden korur.',
+        pipsFilled: marketState.fridgeShields,
+        pipsTotal: MARKET_LIMITS.MAX_SHIELD_STACK,
+        priceLabel: shieldsFull ? 'Stok Dolu' : `${MARKET_PRICES.FRIDGE_SHIELD} 🪙`,
+        btnLabel: shieldsFull ? 'Dolu' : 'Al',
+        enabled: marketOpen && !shieldsFull && marketState.coins >= MARKET_PRICES.FRIDGE_SHIELD,
+        onClick: () => {
           const res = MarketEngine.buyFridgeShield(marketState, store.getState().status);
           if (res.ok) {
             persistMarketState(res.state);
@@ -485,24 +702,22 @@ export function initApp(): void {
             ]);
           }
         }
-      )
+      })
     );
 
-    // 3. Golden Fertilizer
-    const canBuyFert =
-      marketOpen &&
-      marketState.goldenFertilizers < MARKET_LIMITS.MAX_FERTILIZER_STACK &&
-      marketState.coins >= MARKET_PRICES.GOLDEN_FERTILIZER;
+    const fertFull = marketState.goldenFertilizers >= MARKET_LIMITS.MAX_FERTILIZER_STACK;
     el.marketGrid.appendChild(
-      createMarketCard(
-        `🌱 Altın Gübre (${marketState.goldenFertilizers}/${MARKET_LIMITS.MAX_FERTILIZER_STACK})`,
-        'Bir sonraki hasatta kazanılan meyvelere +%30 Altın değer verir.',
-        marketState.goldenFertilizers >= MARKET_LIMITS.MAX_FERTILIZER_STACK
-          ? 'Dolu'
-          : `${MARKET_PRICES.GOLDEN_FERTILIZER} 🪙`,
-        canBuyFert,
-        false,
-        () => {
+      createSupplyCard({
+        icon: '🌱',
+        toneClass: 'tone-gold',
+        title: 'Altın Gübre',
+        desc: 'Sonraki hasatta meyvelere +%30 Altın değer verir.',
+        pipsFilled: marketState.goldenFertilizers,
+        pipsTotal: MARKET_LIMITS.MAX_FERTILIZER_STACK,
+        priceLabel: fertFull ? 'Stok Dolu' : `${MARKET_PRICES.GOLDEN_FERTILIZER} 🪙`,
+        btnLabel: fertFull ? 'Dolu' : 'Al',
+        enabled: marketOpen && !fertFull && marketState.coins >= MARKET_PRICES.GOLDEN_FERTILIZER,
+        onClick: () => {
           const res = MarketEngine.buyGoldenFertilizer(marketState, store.getState().status);
           if (res.ok) {
             persistMarketState(res.state);
@@ -511,25 +726,31 @@ export function initApp(): void {
             ]);
           }
         }
-      )
+      })
     );
 
-    // 4. Basket Capacity Upgrade
     const nextUpgrade = MarketEngine.getNextBasketUpgrade(marketState);
-    const canUpgrade =
-      marketOpen && nextUpgrade !== null && marketState.coins >= nextUpgrade.price;
+    const upgradeTierCount = MARKET_PRICES.BASKET_UPGRADE_TIERS.length + 1;
+    const currentTierLevel =
+      1 +
+      MARKET_PRICES.BASKET_UPGRADE_TIERS.filter((t) => marketState.basketCapacity >= t.capacity)
+        .length;
     el.marketGrid.appendChild(
-      createMarketCard(
-        nextUpgrade
-          ? `🧺 Sepet Genişlet (${marketState.basketCapacity} → ${nextUpgrade.capacity})`
-          : `🧺 Maksimum Sepet (${marketState.basketCapacity})`,
-        nextUpgrade
-          ? '10\'lu Büyük Hasat Sepeti için daha fazla meyve yuvası açar.'
-          : 'Tüm sepet yuvaları açıldı!',
-        nextUpgrade ? `${nextUpgrade.price} 🪙` : 'Maks',
-        canUpgrade,
-        false,
-        () => {
+      createSupplyCard({
+        icon: '🧺',
+        toneClass: 'tone-basket',
+        title: nextUpgrade
+          ? `Sepet (${marketState.basketCapacity} → ${nextUpgrade.capacity})`
+          : `Maks Sepet (${marketState.basketCapacity})`,
+        desc: nextUpgrade
+          ? "10'lu Büyük Hasat Sepeti için yeni meyve yuvaları açar."
+          : 'Tüm sepet yuvaları en üst seviyede!',
+        pipsFilled: currentTierLevel,
+        pipsTotal: upgradeTierCount,
+        priceLabel: nextUpgrade ? `${nextUpgrade.price} 🪙` : 'Maksimum',
+        btnLabel: nextUpgrade ? 'Yükselt' : 'Tamam',
+        enabled: marketOpen && nextUpgrade !== null && marketState.coins >= nextUpgrade.price,
+        onClick: () => {
           const res = MarketEngine.buyBasketUpgrade(marketState, store.getState().status);
           if (res.ok) {
             persistMarketState(res.state);
@@ -538,70 +759,63 @@ export function initApp(): void {
             ]);
           }
         }
-      )
+      })
     );
 
-    // 5. OLED Themes
+    // 3. Visual OLED Swatch Theme Cards
     el.themeGrid.replaceChildren();
     for (const theme of Object.values(THEMES)) {
       const unlocked = marketState.unlockedThemes.includes(theme.id);
       const equipped = marketState.activeTheme === theme.id;
       const canAction =
         marketOpen && !equipped && (unlocked || marketState.coins >= theme.price);
-      const btnLabel = equipped ? 'Aktif' : unlocked ? 'Kullan' : `${theme.price} 🪙`;
 
-      el.themeGrid.appendChild(
-        createMarketCard(
-          `🎨 ${theme.name}`,
-          theme.description,
-          btnLabel,
-          canAction,
-          equipped,
-          () => {
-            const res = MarketEngine.buyOrEquipTheme(
-              marketState,
-              theme.id,
-              store.getState().status
-            );
-            if (res.ok) {
-              persistMarketState(res.state);
-            }
-          }
-        )
-      );
+      const card = document.createElement('div');
+      card.className = equipped ? 'market-card highlight' : 'market-card';
+
+      const head = document.createElement('div');
+      head.className = 'market-card-head';
+
+      const swatch = document.createElement('div');
+      swatch.className = `theme-swatch swatch-${theme.id}`;
+
+      const title = document.createElement('div');
+      title.className = 'fruit-title';
+      title.textContent = theme.name;
+
+      head.append(swatch, title);
+
+      const desc = document.createElement('div');
+      desc.className = 'fruit-meta';
+      desc.textContent = theme.description;
+
+      const footer = document.createElement('div');
+      footer.className = 'market-card-footer';
+
+      const price = document.createElement('span');
+      price.className = unlocked ? 'market-price-tag owned' : 'market-price-tag';
+      price.textContent = equipped ? '✓ Aktif' : unlocked ? 'Açık' : `${theme.price} 🪙`;
+
+      const btn = document.createElement('button');
+      btn.className = 'btn btn-sm btn-primary';
+      btn.textContent = equipped ? 'Kullanımda' : unlocked ? 'Seç' : 'Al';
+      btn.disabled = !canAction;
+      btn.addEventListener('click', () => {
+        HardwareManager.triggerVibration(btn);
+        const res = MarketEngine.buyOrEquipTheme(
+          marketState,
+          theme.id,
+          store.getState().status
+        );
+        if (res.ok) {
+          persistMarketState(res.state);
+        }
+      });
+
+      footer.append(price, btn);
+      card.append(head, desc, footer);
+      el.themeGrid.appendChild(card);
     }
-  }
-
-  function createMarketCard(
-    titleText: string,
-    descText: string,
-    btnText: string,
-    enabled: boolean,
-    highlight: boolean,
-    onClick: () => void
-  ): HTMLElement {
-    const card = document.createElement('div');
-    card.className = highlight ? 'market-card highlight' : 'market-card';
-
-    const title = document.createElement('div');
-    title.className = 'fruit-title';
-    title.textContent = titleText;
-
-    const desc = document.createElement('div');
-    desc.className = 'fruit-meta';
-    desc.textContent = descText;
-
-    const btn = document.createElement('button');
-    btn.className = 'btn btn-sm btn-primary';
-    btn.textContent = btnText;
-    btn.disabled = !enabled;
-    btn.addEventListener('click', () => {
-      HardwareManager.triggerVibration(btn);
-      onClick();
-    });
-
-    card.append(title, desc, btn);
-    return card;
   }
 
   async function renderEncyclopediaAndBadges(): Promise<void> {
@@ -610,11 +824,16 @@ export function initApp(): void {
     el.encyclopediaCount.textContent = `${discovered.size} / ${FRUIT_IDS.length}`;
     el.encyclopediaGrid.replaceChildren();
 
-    for (const id of FRUIT_IDS) {
+    FRUIT_IDS.forEach((id, idx) => {
       const def = FRUITS[id];
       const isDiscovered = discovered.has(id);
       const card = document.createElement('div');
-      card.className = isDiscovered ? 'fruit-card' : 'fruit-card locked';
+      card.className = isDiscovered
+        ? def.rarity === 'legendary'
+          ? 'fruit-card legendary'
+          : 'fruit-card'
+        : 'fruit-card locked';
+      card.style.setProperty('--stagger-idx', String(idx));
 
       const img = document.createElement('img');
       img.className = 'fruit-thumb';
@@ -640,9 +859,15 @@ export function initApp(): void {
 
       card.append(img, rarity, title, winRule, loseRule);
       el.encyclopediaGrid.appendChild(card);
-    }
+    });
 
-    // Original 12 Canonical Badges (Extra Tab)
+    if (heatmapDirty) {
+      await renderHeatmap();
+      heatmapDirty = false;
+    }
+  }
+
+  function renderBadgesTab(): void {
     const unlockedBadges = new Set(StorageManager.getUnlockedBadges());
     el.badgeList.replaceChildren();
 
@@ -665,8 +890,9 @@ export function initApp(): void {
       item.append(iconEl, nameEl, descEl);
       el.badgeList.appendChild(item);
     }
+  }
 
-    // 30-day Focus Heatmap
+  async function renderHeatmap(): Promise<void> {
     el.heatmapGrid.replaceChildren();
     let allSessions: SessionRecord[] = [];
     try {
@@ -706,7 +932,7 @@ export function initApp(): void {
     }
   }
 
-  async function renderHub(): Promise<void> {
+  async function renderHubActiveTab(): Promise<void> {
     const state = store.getState();
     const marketOpen = MarketEngine.canAccessMarket(state.status);
     el.tabMarket.disabled = !marketOpen;
@@ -718,9 +944,20 @@ export function initApp(): void {
     }
 
     updateWalletBar();
-    renderBasketTab(state.status);
-    renderMarketTab(state);
-    await renderEncyclopediaAndBadges();
+
+    if (activeTab === 'basket' && dirtyTabs.basket) {
+      renderBasketTab(state.status);
+      dirtyTabs.basket = false;
+    } else if (activeTab === 'market' && dirtyTabs.market) {
+      renderMarketTab(state);
+      dirtyTabs.market = false;
+    } else if (activeTab === 'encyclopedia' && (dirtyTabs.encyclopedia || heatmapDirty)) {
+      await renderEncyclopediaAndBadges();
+      dirtyTabs.encyclopedia = false;
+    } else if (activeTab === 'badges' && dirtyTabs.badges) {
+      renderBadgesTab();
+      dirtyTabs.badges = false;
+    }
   }
 
   function runIdleDecayCheck(): void {
@@ -771,16 +1008,23 @@ export function initApp(): void {
   function renderUI(state: Readonly<AppState>): void {
     // 1. Theme & Chibi Mode icons
     if (domCache.mode !== state.mode) {
-      document.body.className = state.mode;
+      const wasInitialized = domCache.mode !== null;
+      document.body.classList.remove(MODE.KIWI, MODE.STRAWBERRY);
+      document.body.classList.add(state.mode);
       const modeImage = getAssetUrl(state.mode === MODE.KIWI ? 'kiwi.png' : 'strawberry.png');
       el.uiModeIcon.src = modeImage;
       el.ambientModeIcon.src = modeImage;
+      if (wasInitialized) {
+        triggerOneShotAnimation(el.uiModeIcon, 'chibi-pop');
+      }
 
       el.modeInputs.forEach((input) => {
         input.checked = input.value === state.mode;
       });
       domCache.mode = state.mode;
     }
+
+    document.body.classList.toggle('is-working', state.status === STATUS.WORKING);
 
     // Lock / unlock market triggers whenever WORKING status changes
     const marketLocked = !MarketEngine.canAccessMarket(state.status);
@@ -790,11 +1034,12 @@ export function initApp(): void {
       el.tabMarket.disabled = marketLocked;
       el.tabMarket.textContent = marketLocked ? '🔒 Pazar' : '🏪 Pazar';
       el.marketLockBanner.style.display = marketLocked ? 'block' : 'none';
-      if (marketLocked && el.badgeShowcase.style.display !== 'none') {
+      markHubDirty(['basket', 'market']);
+      if (marketLocked && isHubOpen()) {
         if (activeTab === 'market') {
-          el.badgeShowcase.style.display = 'none';
+          closeHub();
         } else {
-          renderBasketTab(state.status);
+          void renderHubActiveTab();
         }
       }
     }
@@ -833,6 +1078,19 @@ export function initApp(): void {
     if (domCache.creditText !== creditStr) {
       el.creditDisplay.textContent = creditStr;
       domCache.creditText = creditStr;
+
+      // Live-update Pazar break credit readout in-place without tearing down buttons
+      if (el.badgeShowcase.style.display !== 'none' && activeTab === 'market') {
+        const liveText = document.getElementById('market-credit-live-text');
+        const liveFill = document.getElementById('market-credit-live-fill');
+        if (liveText) {
+          liveText.textContent = `Mevcut Kredi: ${formatTime(state.breakCredit)} / 75:00`;
+        }
+        if (liveFill) {
+          const pct = Math.max(0, Math.min(100, (state.breakCredit / AccrualEngine.MAX_CREDIT) * 100));
+          liveFill.style.width = `${pct.toFixed(1)}%`;
+        }
+      }
     }
 
     const isDebt = state.breakCredit < 0;
@@ -884,8 +1142,9 @@ export function initApp(): void {
 
     if (statusOrBreakChanged || maxCreditChanged) {
       domCache.atMaxCredit = atMaxCredit;
-      if (el.badgeShowcase.style.display !== 'none' && activeTab === 'market') {
-        renderMarketTab(state);
+      markHubDirty(['market']);
+      if (isHubOpen() && activeTab === 'market') {
+        void renderHubActiveTab();
       }
     }
   }
@@ -893,6 +1152,7 @@ export function initApp(): void {
   function exitAmbientMode(shouldRender = true): void {
     if (!ambientMode) return;
     ambientMode = false;
+    document.body.classList.remove('is-ambient');
     el.ambientHud.style.display = 'none';
     mainCard.style.display = 'flex';
     mainCard.style.opacity = '1';
@@ -919,11 +1179,12 @@ export function initApp(): void {
   function enterAmbientMode(): void {
     if (ambientMode) return;
     ambientMode = true;
+    document.body.classList.add('is-ambient');
     HardwareManager.triggerVibration();
+    closeHub();
     el.ambientHud.style.display = 'flex';
     mainCard.style.display = 'none';
     el.topActions.style.display = 'none';
-    el.badgeShowcase.style.display = 'none';
     el.backupReminder.style.display = 'none';
 
     try {
@@ -978,6 +1239,10 @@ export function initApp(): void {
       }
       if (newBadges.length > 0) {
         StorageManager.saveUnlockedBadges([...unlockedSet]);
+        markHubDirty(['badges']);
+      }
+      if (isMeaningfulWork) {
+        markHubDirty(['encyclopedia'], true);
       }
 
       // 2. Update decay timestamps & consecutive break debt counter
@@ -1162,22 +1427,25 @@ export function initApp(): void {
   applyTheme(marketState.activeTheme);
   updateWalletBar();
 
-  // Subscribe to Store
+  // Subscribe to Store (also starts/stops 1 Hz tick loop so IDLE burns zero CPU wakeups)
   store.subscribe((state) => {
+    syncTickLoop(state.status);
     handleStateEffects(state);
     renderUI(state);
   });
 
-  // Tick orchestrator (1 Hz) + immediate catch-up & decay check on foreground return
-  setInterval(() => {
-    store.dispatch('TICK');
-  }, 1000);
-
+  // Immediate catch-up on foreground return + flush persistence before iOS Safari tab kill
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
       store.dispatch('TICK');
       runIdleDecayCheck();
+    } else {
+      store.flushPersistence();
     }
+  });
+
+  window.addEventListener('pagehide', () => {
+    store.flushPersistence();
   });
 
   // Double click for Ambient HUD toggle
@@ -1213,10 +1481,16 @@ export function initApp(): void {
   document.addEventListener('fullscreenchange', handleFullscreenChange);
   document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
 
+  // Cute mascot tap boop easter egg
+  el.uiModeIcon.addEventListener('click', () => {
+    triggerOneShotAnimation(el.uiModeIcon, 'chibi-boop');
+    HardwareManager.triggerVibration();
+  });
+
   // Control buttons
   el.btnWork.addEventListener('click', () => {
     HardwareManager.triggerVibration(el.btnWork);
-    el.badgeShowcase.style.display = 'none';
+    closeHub();
     el.backupReminder.style.display = 'none';
     store.dispatch('START_WORK');
   });
@@ -1242,12 +1516,14 @@ export function initApp(): void {
     });
   });
 
-  // Hub modal triggers & tabs
+  // Hub modal & Ambient triggers
+  el.btnAmbient.addEventListener('click', () => {
+    enterAmbientMode();
+  });
+
   el.btnShowcase.addEventListener('click', () => {
     HardwareManager.triggerVibration(el.btnShowcase);
-    switchTab('basket');
-    el.badgeShowcase.style.display = 'flex';
-    void renderHub();
+    openHub('basket');
   });
 
   el.btnMarket.addEventListener('click', () => {
@@ -1255,9 +1531,7 @@ export function initApp(): void {
       return;
     }
     HardwareManager.triggerVibration(el.btnMarket);
-    switchTab('market');
-    el.badgeShowcase.style.display = 'flex';
-    void renderHub();
+    openHub('market');
   });
 
   el.tabButtons.forEach((btn) => {
@@ -1266,17 +1540,17 @@ export function initApp(): void {
       if (!tab || btn.disabled) return;
       HardwareManager.triggerVibration(btn);
       switchTab(tab);
-      if (tab === 'market') {
-        renderMarketTab(store.getState());
-      } else if (tab === 'basket') {
-        renderBasketTab(store.getState().status);
-      }
+      void renderHubActiveTab();
     });
   });
 
   el.btnCloseShowcase.addEventListener('click', () => {
     HardwareManager.triggerVibration(el.btnCloseShowcase);
-    el.badgeShowcase.style.display = 'none';
+    closeHub();
+  });
+
+  el.modalBackdrop.addEventListener('click', () => {
+    closeHub();
   });
 
   // Backup UI Handlers
@@ -1285,9 +1559,12 @@ export function initApp(): void {
     try {
       await StorageManager.exportData();
       el.lastBackupDate.textContent = StorageManager.getLastBackupDateStr();
+      showToast('💾 Yedek İndirildi', [
+        { icon: '📦', label: 'JSON Yedek', sublabel: 'Cihazına kaydedildi' }
+      ]);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Bilinmeyen hata';
-      alert(`Yedekleme hatası: ${message}`);
+      showToast('⚠️ Yedekleme Hatası', [{ icon: '⚠️', label: message }], true);
     }
   });
 
@@ -1315,12 +1592,17 @@ export function initApp(): void {
       const merged = [...new Set([...StorageManager.getUnlockedBadges(), ...reconciled])];
       StorageManager.saveUnlockedBadges(merged);
 
+      markHubDirty(['basket', 'market', 'encyclopedia', 'badges'], true);
       el.lastBackupDate.textContent = StorageManager.getLastBackupDateStr();
-      await renderHub();
-      alert('Yedek başarıyla geri yüklendi!');
+      if (isHubOpen()) {
+        await renderHubActiveTab();
+      }
+      showToast('✅ Yedek Yüklendi!', [
+        { icon: '📦', label: 'Geri Yükleme Tamam', sublabel: 'Tüm verilerin güncellendi' }
+      ]);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Bilinmeyen hata';
-      alert(`Geri yükleme hatası: ${message}`);
+      showToast('⚠️ Geri Yükleme Hatası', [{ icon: '⚠️', label: message }], true);
     } finally {
       el.inputImport.value = '';
     }
@@ -1333,8 +1615,8 @@ export function initApp(): void {
 
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
-    if (el.badgeShowcase.style.display !== 'none') {
-      el.badgeShowcase.style.display = 'none';
+    if (isHubOpen()) {
+      closeHub();
     }
     if (el.backupReminder.style.display !== 'none') {
       el.backupReminder.style.display = 'none';

@@ -45,13 +45,33 @@ export interface AppState {
 
 export type StoreListener = (state: Readonly<AppState>) => void;
 
+interface PersistedActiveSession {
+  status: 'WORKING' | 'BREAK';
+  workMode: Mode;
+  workTime: number;
+  sessionEarnedCredit: number;
+  sessionPeakNaturalCredit: number;
+  purchasedCreditBalance: number;
+  hadDebtInCurrentBreak: boolean;
+  triggeredDebtTiers: DebtTier[];
+  triggeredBurnout: boolean;
+  lastTimestamp: number;
+}
+
 const BURNOUT_THRESHOLD_SEC = 110 * 60;
 const DEBT_TIERS: readonly DebtTier[] = [120, 300, 900];
+const MAX_RECOVERY_GAP_MS = 6 * 60 * 60 * 1000; // 6 hours max recovery window after mobile tab kill
+const TICK_PERSIST_INTERVAL_MS = 5000; // Throttle disk writes during active ticking
+
+function isDebtTier(value: unknown): value is DebtTier {
+  return value === 120 || value === 300 || value === 900;
+}
 
 export class Store {
   private state: AppState;
   private listeners: StoreListener[] = [];
   private lastTimestamp: number | null = null;
+  private lastPersistAt = 0;
   private sessionEarnedCredit = 0;
   private sessionPeakNaturalCredit = 0;
   private purchasedCreditBalance = 0;
@@ -59,9 +79,10 @@ export class Store {
   private triggeredDebtTiers = new Set<DebtTier>();
   private triggeredBurnout = false;
 
-  constructor() {
+  constructor(now: number = Date.now()) {
     let savedCredit = 0;
     let savedMode: Mode = MODE.KIWI;
+    let recovered: PersistedActiveSession | null = null;
 
     try {
       const rawCredit = localStorage.getItem(STORAGE_KEYS.BREAK_CREDIT);
@@ -75,22 +96,86 @@ export class Store {
       if (isMode(rawMode)) {
         savedMode = rawMode;
       }
+
+      const rawSession = localStorage.getItem(STORAGE_KEYS.ACTIVE_SESSION);
+      if (rawSession) {
+        const parsed = JSON.parse(rawSession) as Partial<PersistedActiveSession> | null;
+        if (
+          parsed &&
+          (parsed.status === STATUS.WORKING || parsed.status === STATUS.BREAK) &&
+          typeof parsed.lastTimestamp === 'number' &&
+          Number.isFinite(parsed.lastTimestamp) &&
+          now >= parsed.lastTimestamp &&
+          now - parsed.lastTimestamp <= MAX_RECOVERY_GAP_MS
+        ) {
+          recovered = {
+            status: parsed.status,
+            workMode: isMode(parsed.workMode) ? parsed.workMode : savedMode,
+            workTime:
+              typeof parsed.workTime === 'number' &&
+              Number.isFinite(parsed.workTime) &&
+              parsed.workTime >= 0
+                ? parsed.workTime
+                : 0,
+            sessionEarnedCredit:
+              typeof parsed.sessionEarnedCredit === 'number' &&
+              Number.isFinite(parsed.sessionEarnedCredit) &&
+              parsed.sessionEarnedCredit >= 0
+                ? parsed.sessionEarnedCredit
+                : 0,
+            sessionPeakNaturalCredit:
+              typeof parsed.sessionPeakNaturalCredit === 'number' &&
+              Number.isFinite(parsed.sessionPeakNaturalCredit) &&
+              parsed.sessionPeakNaturalCredit >= 0
+                ? Math.min(parsed.sessionPeakNaturalCredit, AccrualEngine.MAX_CREDIT)
+                : Math.max(0, savedCredit),
+            purchasedCreditBalance:
+              typeof parsed.purchasedCreditBalance === 'number' &&
+              Number.isFinite(parsed.purchasedCreditBalance) &&
+              parsed.purchasedCreditBalance >= 0
+                ? parsed.purchasedCreditBalance
+                : 0,
+            hadDebtInCurrentBreak: parsed.hadDebtInCurrentBreak === true,
+            triggeredDebtTiers: Array.isArray(parsed.triggeredDebtTiers)
+              ? parsed.triggeredDebtTiers.filter(isDebtTier)
+              : [],
+            triggeredBurnout: parsed.triggeredBurnout === true,
+            lastTimestamp: parsed.lastTimestamp
+          };
+        } else {
+          // Stale (>6h) or corrupt active session snapshot — clear cleanly
+          localStorage.removeItem(STORAGE_KEYS.ACTIVE_SESSION);
+        }
+      }
     } catch {
       // Ignore storage errors in restricted environments
     }
 
     this.state = {
-      status: STATUS.IDLE,
+      status: recovered ? recovered.status : STATUS.IDLE,
       mode: savedMode,
-      workMode: savedMode,
+      workMode: recovered ? recovered.workMode : savedMode,
       breakCredit: savedCredit,
-      workTime: 0,
+      workTime: recovered ? recovered.workTime : 0,
       breakEndedAlert: false,
       debtTiersReached: [],
       burnoutAlert: false,
       completedCycle: null
     };
-    this.sessionPeakNaturalCredit = savedCredit;
+
+    if (recovered) {
+      this.sessionEarnedCredit = recovered.sessionEarnedCredit;
+      this.sessionPeakNaturalCredit = recovered.sessionPeakNaturalCredit;
+      this.purchasedCreditBalance = recovered.purchasedCreditBalance;
+      this.hadDebtInCurrentBreak = recovered.hadDebtInCurrentBreak;
+      this.triggeredDebtTiers = new Set(recovered.triggeredDebtTiers);
+      this.triggeredBurnout = recovered.triggeredBurnout;
+      this.lastTimestamp = recovered.lastTimestamp;
+      this.handleTick(now);
+      this.savePersistence(true, now);
+    } else {
+      this.sessionPeakNaturalCredit = Math.max(0, savedCredit);
+    }
   }
 
   getState(): Readonly<AppState> {
@@ -100,10 +185,43 @@ export class Store {
     };
   }
 
-  private savePersistence(): void {
+  /**
+   * Persists credit, mode, and active session snapshot (throttled on regular ticks; immediate on transitions/pagehide).
+   */
+  flushPersistence(now: number = Date.now()): void {
+    this.savePersistence(true, now);
+  }
+
+  private savePersistence(force: boolean, now: number): void {
+    if (!force && now - this.lastPersistAt < TICK_PERSIST_INTERVAL_MS) {
+      return;
+    }
+    this.lastPersistAt = now;
+
     try {
       localStorage.setItem(STORAGE_KEYS.BREAK_CREDIT, this.state.breakCredit.toString());
       localStorage.setItem(STORAGE_KEYS.MODE, this.state.mode);
+
+      if (
+        (this.state.status === STATUS.WORKING || this.state.status === STATUS.BREAK) &&
+        this.lastTimestamp !== null
+      ) {
+        const snapshot: PersistedActiveSession = {
+          status: this.state.status,
+          workMode: this.state.workMode,
+          workTime: this.state.workTime,
+          sessionEarnedCredit: this.sessionEarnedCredit,
+          sessionPeakNaturalCredit: this.sessionPeakNaturalCredit,
+          purchasedCreditBalance: this.purchasedCreditBalance,
+          hadDebtInCurrentBreak: this.hadDebtInCurrentBreak,
+          triggeredDebtTiers: [...this.triggeredDebtTiers],
+          triggeredBurnout: this.triggeredBurnout,
+          lastTimestamp: this.lastTimestamp
+        };
+        localStorage.setItem(STORAGE_KEYS.ACTIVE_SESSION, JSON.stringify(snapshot));
+      } else {
+        localStorage.removeItem(STORAGE_KEYS.ACTIVE_SESSION);
+      }
     } catch {
       // Ignore storage errors
     }
@@ -130,7 +248,7 @@ export class Store {
 
   /**
    * Adds marketplace-purchased break credit STRICTLY while in BREAK status.
-   * Deliberately never increases sessionEarnedCredit or sessionPeakCredit,
+   * Deliberately never increases sessionEarnedCredit or sessionPeakNaturalCredit,
    * and never clears hadDebtInCurrentBreak so on_time / battery_full cannot be exploited.
    */
   addPurchasedBreakCredit(seconds: number, now: number = Date.now()): boolean {
@@ -147,7 +265,7 @@ export class Store {
 
     if (this.state.breakCredit >= AccrualEngine.MAX_CREDIT) {
       if (ticked) {
-        this.savePersistence();
+        this.savePersistence(true, now);
         this.notifyAndClearTransient();
       }
       return false;
@@ -157,7 +275,7 @@ export class Store {
     const added = nextCredit - this.state.breakCredit;
     if (added <= 0) {
       if (ticked) {
-        this.savePersistence();
+        this.savePersistence(true, now);
         this.notifyAndClearTransient();
       }
       return false;
@@ -165,7 +283,7 @@ export class Store {
 
     this.state.breakCredit = nextCredit;
     this.purchasedCreditBalance += added;
-    this.savePersistence();
+    this.savePersistence(true, now);
     this.notifyAndClearTransient();
     return true;
   }
@@ -176,6 +294,8 @@ export class Store {
   dispatch(action: 'SET_MODE', payload: Mode, now?: number): void;
   dispatch(action: 'TICK', payload?: undefined, now?: number): void;
   dispatch(action: ActionType, payload?: Mode, now: number = Date.now()): void {
+    let forcePersist = true;
+
     switch (action) {
       case 'START_WORK': {
         if (this.state.status === STATUS.WORKING) {
@@ -282,12 +402,20 @@ export class Store {
         if (this.state.status === STATUS.IDLE || this.lastTimestamp === null) {
           return;
         }
+        forcePersist = false;
         this.handleTick(now);
+        if (
+          this.state.breakEndedAlert ||
+          this.state.burnoutAlert ||
+          this.state.debtTiersReached.length > 0
+        ) {
+          forcePersist = true;
+        }
         break;
       }
     }
 
-    this.savePersistence();
+    this.savePersistence(forcePersist, now);
     this.notifyAndClearTransient();
   }
 

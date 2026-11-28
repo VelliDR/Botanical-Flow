@@ -45,16 +45,29 @@ body[data-theme="sakura_garden"] {
   --accent-glow: rgba(244, 143, 177, 0.28);
 }
 
+html {
+  background-color: var(--bg-color);
+  -webkit-text-size-adjust: 100%;
+}
+
 body {
   background-color: var(--bg-color);
   color: var(--text-color);
   font-family: 'Inter', system-ui, -apple-system, sans-serif;
   margin: 0;
-  padding: 0;
+  padding: calc(68px + env(safe-area-inset-top, 0px)) 16px calc(24px + env(safe-area-inset-bottom, 0px));
   display: flex;
   justify-content: center;
   align-items: center;
   min-height: 100vh;
+  min-height: 100dvh;
+  overflow-x: hidden;
+  overflow-y: auto;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body.modal-open {
   overflow: hidden;
 }
 

@@ -2,7 +2,7 @@
 <html lang="tr">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Kiwidoro</title>
 
     <!-- PWA Icons & Theme -->
@@ -24,12 +24,13 @@
 
     <!-- Top Right Hub Triggers -->
     <div id="top-actions" class="top-actions">
+        <button id="btn-ambient" class="btn btn-showcase btn-icon-only" title="Ambiyans Modu" aria-label="Ambiyans Modu">🌙</button>
         <button id="btn-showcase" class="btn btn-showcase">🧺 Sepet (0/6)</button>
         <button id="btn-market" class="btn btn-showcase">🏪 Pazar • 0 🪙</button>
     </div>
 
     <div class="glass-card">
-        <img id="ui-mode-icon" src="kiwi.png" alt="Mode Icon" style="width: 80px; height: 80px; object-fit: contain; margin-top: -16px; filter: drop-shadow(0 0 16px var(--accent-glow)); transition: all 0.3s ease;">
+        <img id="ui-mode-icon" class="mode-mascot" src="kiwi.png" alt="Mode Icon" title="Merhaba! Dokunabilirsin">
 
         <div class="mode-selector-container">
             <label>
@@ -82,6 +83,9 @@
         <button id="btn-close-backup" class="btn" style="padding: 10px; width: 100%;">Kapat</button>
     </div>
 
+    <!-- Modal Backdrop -->
+    <div id="modal-backdrop" class="modal-backdrop" style="display: none;"></div>
+
     <!-- Unified Showcase / Basket / Market / Encyclopedia Hub Modal -->
     <div id="badge-showcase" class="glass-card showcase-modal" style="display: none;">
         <div class="hub-header">
@@ -110,6 +114,9 @@
                 <span>Sepetteki Meyveler</span>
                 <span id="basket-capacity-label">0 / 6</span>
             </h3>
+            <div class="basket-cap-bar" aria-hidden="true">
+                <div id="basket-cap-fill" class="basket-cap-fill" style="width: 0%;"></div>
+            </div>
             <div id="basket-grid" class="basket-grid"></div>
 
             <h3 class="section-heading">
@@ -121,16 +128,28 @@
 
         <!-- Tab 2: Marketplace (Closed during WORKING; Break Credit only during BREAK) -->
         <div id="panel-market" class="hub-panel">
-            <h3 class="section-heading">
-                <span>Pazar Tezgahı</span>
-                <span id="market-status-hint">Mola zamanında kredi alınabilir</span>
-            </h3>
-            <div id="market-grid" class="market-grid"></div>
+            <div class="market-banner">
+                <div class="market-banner-awning" aria-hidden="true"></div>
+                <div class="market-banner-body">
+                    <div>
+                        <div class="market-banner-title">🏮 Kiwidoro Gece Pazarı</div>
+                        <div id="market-status-hint" class="market-banner-sub">Mola zamanında kredi alınabilir</div>
+                    </div>
+                    <span id="market-status-pill" class="market-status-pill">🌙 Açık</span>
+                </div>
+            </div>
+
+            <div id="market-featured" class="market-featured-slot"></div>
 
             <h3 class="section-heading">
-                <span>OLED Kapsül Temaları</span>
+                <span>🧺 Tezgah Malzemeleri & Yükseltmeler</span>
             </h3>
-            <div id="theme-grid" class="market-grid"></div>
+            <div id="market-grid" class="market-grid market-supplies-grid"></div>
+
+            <h3 class="section-heading">
+                <span>🎨 OLED Kapsül Temaları</span>
+            </h3>
+            <div id="theme-grid" class="market-grid theme-swatch-grid"></div>
         </div>
 
         <!-- Tab 3: Encyclopedia (Permanent 10 Chibi Fruits + Heatmap) -->

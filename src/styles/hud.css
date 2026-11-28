@@ -14,6 +14,174 @@
   max-width: 90vw;
 }
 
+/* Cute Studio Chibi Fruit Animations */
+@keyframes chibiFloat {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-1.2deg) scale(1, 1);
+  }
+  50% {
+    transform: translateY(-5px) rotate(1.4deg) scale(1.025, 0.98);
+  }
+}
+
+@keyframes chibiPop {
+  0% {
+    transform: scale(0.72) rotate(-8deg);
+  }
+  45% {
+    transform: scale(1.16, 0.88) rotate(5deg);
+  }
+  72% {
+    transform: scale(0.95, 1.06) rotate(-2deg);
+  }
+  100% {
+    transform: scale(1, 1) rotate(0deg);
+  }
+}
+
+@keyframes chibiBoop {
+  0% {
+    transform: scale(1, 1);
+  }
+  30% {
+    transform: scale(1.2, 0.82) translateY(3px);
+  }
+  65% {
+    transform: scale(0.92, 1.1) translateY(-6px);
+  }
+  100% {
+    transform: scale(1, 1) translateY(0);
+  }
+}
+
+@keyframes chibiWiggle {
+  0%,
+  100% {
+    transform: translateY(-3px) rotate(0deg) scale(1.09);
+  }
+  25% {
+    transform: translateY(-6px) rotate(-6deg) scale(1.12, 1.05);
+  }
+  75% {
+    transform: translateY(-6px) rotate(6deg) scale(1.06, 1.12);
+  }
+}
+
+@keyframes chibiShiver {
+  0%,
+  82%,
+  100% {
+    transform: translateX(0) rotate(0deg);
+  }
+  86% {
+    transform: translateX(-2px) rotate(-3deg);
+  }
+  90% {
+    transform: translateX(2px) rotate(3deg);
+  }
+  94% {
+    transform: translateX(-1.5px) rotate(-2deg);
+  }
+  98% {
+    transform: translateX(1.5px) rotate(2deg);
+  }
+}
+
+@keyframes chibiHarvestPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.45) translateY(10px);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.16, 0.9) translateY(-3px);
+  }
+  82% {
+    transform: scale(0.95, 1.05) translateY(0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1, 1);
+  }
+}
+
+@keyframes chibiWilt {
+  0% {
+    transform: translateY(0) rotate(0deg);
+  }
+  100% {
+    transform: translateY(3px) rotate(-8deg) scale(0.94);
+  }
+}
+
+@keyframes goldenSheen {
+  0% {
+    transform: translateX(-140%) skewX(-22deg);
+  }
+  35%,
+  100% {
+    transform: translateX(240%) skewX(-22deg);
+  }
+}
+
+@keyframes legendaryGlow {
+  0%,
+  100% {
+    opacity: 0.32;
+  }
+  50% {
+    opacity: 0.72;
+  }
+}
+
+@keyframes coinPop {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.14);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.mode-mascot {
+  width: 84px;
+  height: 84px;
+  object-fit: contain;
+  margin-top: -16px;
+  cursor: pointer;
+  user-select: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  filter: drop-shadow(0 6px 14px var(--accent-glow));
+  animation: chibiFloat 3.6s ease-in-out infinite;
+  transition: filter 0.3s ease;
+}
+
+body.is-working .mode-mascot {
+  animation-duration: 6.4s;
+}
+
+body.modal-open .mode-mascot,
+body.is-ambient .mode-mascot {
+  animation-play-state: paused;
+}
+
+.mode-mascot.chibi-pop {
+  animation: chibiPop 0.52s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+}
+
+.mode-mascot.chibi-boop {
+  animation: chibiBoop 0.42s ease-out forwards;
+}
+
+.wallet-pill.coin-pop {
+  animation: coinPop 0.42s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
 /* Mode Selector */
 .mode-selector-container {
   display: flex;
@@ -212,10 +380,10 @@ input[type="radio"]:checked + .mode-label {
 /* Top Bar & Ambient HUD */
 .ambient-hud {
   position: fixed;
-  top: 0;
-  left: 0;
-  width: 100vw;
+  inset: 0;
+  width: 100%;
   height: 100vh;
+  height: 100dvh;
   background: #000000;
   z-index: 1000;
   display: flex;
@@ -227,7 +395,7 @@ input[type="radio"]:checked + .mode-label {
 }
 
 .ambient-time {
-  font-size: 20vw;
+  font-size: clamp(3.5rem, 20vw, 12rem);
   font-weight: 100;
   font-variant-numeric: tabular-nums;
   margin: 0;
@@ -235,7 +403,7 @@ input[type="radio"]:checked + .mode-label {
 }
 
 .ambient-status {
-  font-size: 1.5rem;
+  font-size: 1.35rem;
   color: rgba(255, 255, 255, 0.4);
   margin-top: 16px;
   letter-spacing: 1px;
@@ -243,8 +411,8 @@ input[type="radio"]:checked + .mode-label {
 
 .top-actions {
   position: fixed;
-  top: 20px;
-  right: 20px;
+  top: max(14px, env(safe-area-inset-top, 0px));
+  right: max(14px, env(safe-area-inset-right, 0px));
   display: flex;
   gap: 8px;
   z-index: 50;
@@ -253,9 +421,21 @@ input[type="radio"]:checked + .mode-label {
 .btn-showcase {
   flex: 0 0 auto;
   min-width: auto;
-  padding: 10px 14px;
-  font-size: 0.9rem;
-  backdrop-filter: blur(8px);
+  min-height: 40px;
+  padding: 9px 13px;
+  font-size: 0.88rem;
+  background: rgba(14, 14, 18, 0.88);
+}
+
+.btn-icon-only {
+  padding: 9px 11px;
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.74);
+  z-index: 1050;
 }
 
 /* Showcase / Hub Modal */
@@ -265,13 +445,17 @@ input[type="radio"]:checked + .mode-label {
   left: 50%;
   transform: translate(-50%, -50%);
   z-index: 1100;
-  max-height: 88vh;
+  max-height: 86dvh;
   overflow-y: auto;
-  width: 94vw;
-  max-width: 680px;
-  padding: 24px;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  width: min(94vw, 680px);
+  min-width: 0;
+  padding: 22px;
   gap: 16px;
-  background: rgba(10, 10, 12, 0.96);
+  background: rgba(10, 10, 12, 0.98);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .hub-header {
@@ -379,6 +563,23 @@ input[type="radio"]:checked + .mode-label {
   text-align: center;
 }
 
+/* Basket Capacity Bar */
+.basket-cap-bar {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+  margin-top: -8px;
+}
+
+.basket-cap-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent-color), var(--gold-color));
+  transition: width 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
 /* Basket & Fruit Cards */
 .basket-grid,
 .encyclopedia-grid,
@@ -392,7 +593,7 @@ input[type="radio"]:checked + .mode-label {
 .recipe-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
 }
 
@@ -401,23 +602,45 @@ input[type="radio"]:checked + .mode-label {
 .recipe-card {
   background: rgba(255, 255, 255, 0.035);
   border: 1px solid var(--card-border);
-  border-radius: 16px;
-  padding: 12px;
+  border-radius: 18px;
+  padding: 13px;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 6px;
   text-align: center;
   position: relative;
+  overflow: hidden;
+  transition: border-color 0.25s ease, background-color 0.25s ease, transform 0.2s ease;
+}
+
+.fruit-card:hover:not(.locked) {
+  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.055);
 }
 
 .fruit-card.golden {
-  border-color: rgba(255, 213, 79, 0.55);
-  box-shadow: 0 0 14px rgba(255, 213, 79, 0.15);
+  border-color: rgba(255, 213, 79, 0.58);
+  box-shadow: 0 0 18px rgba(255, 213, 79, 0.16);
+}
+
+.fruit-card.golden::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 224, 130, 0.18),
+    transparent
+  );
+  pointer-events: none;
+  animation: goldenSheen 4.2s ease-in-out infinite;
 }
 
 .fruit-card.sensitive {
-  border-color: rgba(255, 149, 0, 0.5);
+  border-color: rgba(255, 149, 0, 0.55);
 }
 
 .fruit-card.locked {
@@ -426,17 +649,45 @@ input[type="radio"]:checked + .mode-label {
 
 .fruit-card.locked .fruit-thumb {
   filter: grayscale(1) brightness(0.4);
+  animation: none;
 }
 
 .fruit-thumb {
-  width: 64px;
-  height: 64px;
+  width: 66px;
+  height: 66px;
   object-fit: contain;
+  animation: chibiFloat 3.4s ease-in-out infinite;
+  animation-delay: calc(var(--stagger-idx, 0) * -0.45s);
   transition: transform 0.2s ease;
 }
 
-.fruit-card:hover .fruit-thumb {
-  transform: scale(1.06);
+.fruit-card.legendary:not(.locked)::before {
+  content: '';
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  width: 74px;
+  height: 74px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 213, 79, 0.42), rgba(255, 105, 180, 0.16) 55%, transparent 75%);
+  pointer-events: none;
+  animation: legendaryGlow 2.8s ease-in-out infinite;
+}
+
+.fruit-card.legendary:not(.locked) .fruit-thumb {
+  position: relative;
+  z-index: 1;
+}
+
+.fruit-card.sensitive .fruit-thumb {
+  animation: chibiShiver 2.8s ease-in-out infinite;
+}
+
+@media (hover: hover) {
+  .fruit-card:not(.locked):hover .fruit-thumb {
+    animation: chibiWiggle 0.72s ease-in-out infinite;
+  }
 }
 
 .fruit-title {
@@ -492,30 +743,319 @@ input[type="radio"]:checked + .mode-label {
   background: rgba(255, 213, 79, 0.16);
 }
 
+/* Combo Recipe Cards with Mini Chibi Ingredients */
 .recipe-card {
   flex-direction: row;
   justify-content: space-between;
+  align-items: center;
   text-align: left;
-  padding: 12px 14px;
+  padding: 13px 15px;
   gap: 12px;
+}
+
+.recipe-card.ready {
+  border-color: rgba(139, 195, 74, 0.45);
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.05), rgba(139, 195, 74, 0.06));
 }
 
 .recipe-info {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+}
+
+.recipe-ingredients-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+  margin-top: 2px;
+}
+
+.recipe-mini-fruit {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+  border-radius: 8px;
+  padding: 2px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  transition: transform 0.2s ease;
+}
+
+.recipe-mini-fruit.owned {
+  border-color: var(--accent-color);
+  background: rgba(255, 255, 255, 0.1);
+  filter: drop-shadow(0 0 6px var(--accent-glow));
+}
+
+.recipe-mini-fruit.owned:hover {
+  transform: scale(1.22) rotate(-6deg);
+}
+
+.recipe-mini-fruit.missing {
+  opacity: 0.3;
+  filter: grayscale(1) brightness(0.6);
+}
+
+/* Redesigned Cozy Night-Market Boutique */
+.market-banner {
+  width: 100%;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 213, 79, 0.22);
+  background: radial-gradient(circle at top right, rgba(255, 213, 79, 0.12), rgba(255, 255, 255, 0.025) 65%);
+  overflow: hidden;
+}
+
+.market-banner-awning {
+  height: 7px;
+  width: 100%;
+  background: repeating-linear-gradient(
+    90deg,
+    var(--accent-color) 0px,
+    var(--accent-color) 18px,
+    rgba(255, 213, 79, 0.72) 18px,
+    rgba(255, 213, 79, 0.72) 36px
+  );
+  opacity: 0.75;
+}
+
+.market-banner-body {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  flex-wrap: wrap;
+}
+
+.market-banner-title {
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: #fff;
+}
+
+.market-banner-sub {
+  font-size: 0.78rem;
+  color: var(--text-dim);
+  margin-top: 2px;
+}
+
+.market-status-pill {
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--card-border);
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  white-space: nowrap;
+}
+
+.market-status-pill.break-live {
+  color: #b7f5a3;
+  border-color: rgba(139, 195, 74, 0.55);
+  background: rgba(139, 195, 74, 0.15);
+  box-shadow: 0 0 14px rgba(139, 195, 74, 0.22);
+}
+
+.market-featured-slot {
+  width: 100%;
+}
+
+.market-featured-card {
+  width: 100%;
+  border-radius: 20px;
+  padding: 16px 18px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.02));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  transition: border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.market-featured-card.break-ready {
+  border-color: var(--accent-color);
+  background: linear-gradient(135deg, var(--accent-glow), rgba(255, 255, 255, 0.03) 65%);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45), 0 0 22px var(--accent-glow);
+}
+
+.market-featured-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex: 1;
+  min-width: 200px;
+}
+
+.market-icon-badge {
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.45rem;
+  flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.market-icon-badge.tone-break {
+  background: rgba(139, 195, 74, 0.16);
+  border-color: rgba(139, 195, 74, 0.4);
+}
+
+.market-icon-badge.tone-ice {
+  background: rgba(79, 195, 247, 0.15);
+  border-color: rgba(79, 195, 247, 0.38);
+}
+
+.market-icon-badge.tone-gold {
+  background: rgba(255, 213, 79, 0.15);
+  border-color: rgba(255, 213, 79, 0.4);
+}
+
+.market-icon-badge.tone-basket {
+  background: rgba(255, 138, 101, 0.16);
+  border-color: rgba(255, 138, 101, 0.4);
+}
+
+.market-credit-meter {
+  margin-top: 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.market-credit-bar {
+  width: 100%;
+  max-width: 240px;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.market-credit-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent-color);
+  transition: width 0.4s ease;
+}
+
+.market-supplies-grid {
+  grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
 }
 
 .market-card {
   align-items: stretch;
   text-align: left;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
+  padding: 14px;
+}
+
+.market-card:hover {
+  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.05);
 }
 
 .market-card.highlight {
   border-color: var(--accent-color);
-  background: rgba(255, 255, 255, 0.05);
+  background: linear-gradient(160deg, var(--accent-glow), rgba(255, 255, 255, 0.03) 70%);
+}
+
+.market-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.market-card-head-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.stock-pips {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+}
+
+.stock-pip {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  transition: all 0.25s ease;
+}
+
+.stock-pip.filled {
+  background: var(--accent-color);
+  box-shadow: 0 0 8px var(--accent-glow);
+}
+
+.market-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.market-price-tag {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--gold-color);
+  font-variant-numeric: tabular-nums;
+}
+
+.market-price-tag.owned {
+  color: #b7e48b;
+  font-weight: 600;
+}
+
+/* OLED Theme Swatch Cards */
+.theme-swatch-grid {
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+
+.theme-swatch {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+}
+
+.theme-swatch.swatch-default {
+  background: linear-gradient(135deg, #8BC34A 0%, #8BC34A 48%, #FF3366 52%, #FF3366 100%);
+  box-shadow: 0 0 12px rgba(139, 195, 74, 0.35);
+}
+
+.theme-swatch.swatch-golden_seed {
+  background: radial-gradient(circle at 30% 30%, #FFE082, #FFB300);
+  box-shadow: 0 0 14px rgba(255, 179, 0, 0.45);
+}
+
+.theme-swatch.swatch-night_forest {
+  background: radial-gradient(circle at 30% 30%, #80CBC4, #26A69A);
+  box-shadow: 0 0 14px rgba(38, 166, 154, 0.45);
+}
+
+.theme-swatch.swatch-sakura_garden {
+  background: radial-gradient(circle at 30% 30%, #FCE4EC, #F48FB1);
+  box-shadow: 0 0 14px rgba(244, 143, 177, 0.45);
 }
 
 .empty-hint {
@@ -629,20 +1169,35 @@ input[type="radio"]:checked + .mode-label {
 
 .badge-notification {
   position: fixed;
-  top: 24px;
+  top: max(18px, env(safe-area-inset-top, 0px));
   left: 50%;
   transform: translateX(-50%);
-  padding: 16px 24px;
+  padding: 16px 22px;
   z-index: 1300;
   gap: 10px;
-  min-width: 280px;
-  background: rgba(12, 12, 16, 0.96);
+  min-width: 260px;
+  max-width: 92vw;
+  background: rgba(12, 12, 16, 0.98);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   box-shadow: 0 16px 32px rgba(0, 0, 0, 0.85);
   animation: slideDown 0.35s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .badge-notification.loss {
   border-color: rgba(255, 59, 48, 0.55);
+}
+
+.toast-fruit-img {
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+  animation: chibiHarvestPop 0.52s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.toast-fruit-img.loss {
+  filter: grayscale(0.85) opacity(0.72);
+  animation: chibiWilt 0.45s ease-out forwards;
 }
 
 @keyframes slideDown {
@@ -653,5 +1208,81 @@ input[type="radio"]:checked + .mode-label {
   to {
     top: 24px;
     opacity: 1;
+  }
+}
+
+@media (max-width: 520px) {
+  .glass-card {
+    min-width: 0;
+    width: 100%;
+    padding: 26px 20px;
+    gap: 22px;
+    border-radius: 26px;
+  }
+
+  .mode-label {
+    padding: 9px 14px;
+    font-size: 0.88rem;
+  }
+
+  .seed-container {
+    transform: scale(1.06);
+    margin: 6px 0;
+  }
+
+  .time-display {
+    font-size: 3rem;
+  }
+
+  .top-actions {
+    left: 12px;
+    right: 12px;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+
+  .btn-showcase {
+    padding: 8px 11px;
+    font-size: 0.82rem;
+  }
+
+  .showcase-modal {
+    width: 96vw;
+    max-height: 88dvh;
+    padding: 16px;
+    border-radius: 22px;
+  }
+
+  .basket-grid,
+  .encyclopedia-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .market-featured-card {
+    padding: 14px;
+  }
+
+  .recipe-card {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .backup-reminder {
+    bottom: max(16px, env(safe-area-inset-bottom, 0px));
+    width: 92vw;
+    min-width: 0;
+    padding: 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mode-mascot,
+  .fruit-thumb,
+  .fruit-card.golden::after,
+  .fruit-card.legendary::before,
+  .toast-fruit-img,
+  .wallet-pill.coin-pop {
+    animation: none !important;
   }
 }

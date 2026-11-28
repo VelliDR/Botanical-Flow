@@ -51,6 +51,9 @@ describe('initApp DOM integration', () => {
       'input[name="mode"][value="strawberry"]'
     ) as HTMLInputElement;
     const backupReminder = document.getElementById('backup-reminder') as HTMLElement;
+    const btnAmbient = document.getElementById('btn-ambient') as HTMLButtonElement;
+    const ambientHud = document.getElementById('ambient-hud') as HTMLElement;
+    const modalBackdrop = document.getElementById('modal-backdrop') as HTMLElement;
     const btnShowcase = document.getElementById('btn-showcase') as HTMLButtonElement;
     const btnMarket = document.getElementById('btn-market') as HTMLButtonElement;
     const tabMarket = document.getElementById('tab-market') as HTMLButtonElement;
@@ -60,10 +63,18 @@ describe('initApp DOM integration', () => {
     expect(btnBreak.style.display).toBe('none');
     expect(btnMarket.disabled).toBe(false);
 
+    // Ambient button enters Ambient HUD and clicking HUD exits cleanly
+    btnAmbient.click();
+    expect(ambientHud.style.display).toBe('flex');
+    expect(document.body.classList.contains('is-ambient')).toBe(true);
+    ambientHud.click();
+    expect(ambientHud.style.display).toBe('none');
+    expect(document.body.classList.contains('is-ambient')).toBe(false);
+
     // Switch mode to strawberry
     strawberryRadio.checked = true;
     strawberryRadio.dispatchEvent(new Event('change'));
-    expect(document.body.className).toBe('strawberry');
+    expect(document.body.classList.contains('strawberry')).toBe(true);
 
     // Start work -> Marketplace button & tab MUST be strictly locked while WORKING
     btnWork.click();
@@ -78,11 +89,15 @@ describe('initApp DOM integration', () => {
     expect(creditDisplay.textContent).toBe('Kredi: 01:00');
     expect(btnBreak.disabled).toBe(false);
 
-    // Open showcase modal (basket tab) and verify Escape closes it
+    // Open showcase modal and verify tapping backdrop closes it cleanly
     btnShowcase.click();
     expect(badgeShowcase.style.display).toBe('flex');
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(modalBackdrop.style.display).toBe('block');
+    expect(document.body.classList.contains('modal-open')).toBe(true);
+    modalBackdrop.click();
     expect(badgeShowcase.style.display).toBe('none');
+    expect(modalBackdrop.style.display).toBe('none');
+    expect(document.body.classList.contains('modal-open')).toBe(false);
 
     // Enter BREAK -> Marketplace unlocks so break credit can be purchased
     btnBreak.click();
